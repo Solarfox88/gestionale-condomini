@@ -68,6 +68,9 @@
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/admin/utenti.php'); ?>">Utenti</a></li>
                         <?php else: ?>
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/dashboard.php'); ?>">Dashboard</a></li>
+                            <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/unita.php'); ?>">Le mie unita</a></li>
+                            <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/rate-pagamenti.php'); ?>">Rate e pagamenti</a></li>
+                            <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/assemblee.php'); ?>">Assemblee</a></li>
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/comunicazioni.php'); ?>">Comunicazioni</a></li>
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/profilo.php'); ?>">Profilo</a></li>
                         <?php endif; ?>
