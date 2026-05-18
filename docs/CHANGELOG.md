@@ -13,6 +13,67 @@
 - **Menu Strumenti**: Dropdown con Import CSV, Export CSV, Backup
 - **Statistiche DB**: Dimensione database, storage, conteggio righe per tabella
 
+## v1.6.0 - Area condòmino evoluta (2026-05-14)
+
+### Nuove funzionalita
+
+- **Dashboard condomino potenziata**: 6 widget (condomini, saldo residuo, rate aperte, rate scadute, pagamenti, comunicazioni non lette) + card rate, documenti recenti, prossime assemblee, ticket aperti, form rapido nuovo ticket
+- **Le mie unita** (`area-condomino/unita.php`): Elenco unita associate con condominio, scala/piano/interno, ruolo (proprietario/inquilino/etc), percentuale, millesimi, date rapporto
+- **Rate e pagamenti** (`area-condomino/rate-pagamenti.php`): Tab rate aperte/pagate, totali dovuto/pagato/residuo, istruzioni bonifico con IBAN e causale suggerita, storico pagamenti
+- **Assemblee** (`area-condomino/assemblee.php`): Lista assemblee con dettaglio, ordine del giorno numerato, verbale, stato, date convocazioni
+- **Profilo evoluto** (`area-condomino/profilo.php`): Dati personali con telefono e codice fiscale, cambio password con conferma, privacy e consensi (email/SMS) con informativa GDPR
+- **Menu navigazione condomino**: 6 voci (Dashboard, Le mie unita, Rate e pagamenti, Assemblee, Comunicazioni, Profilo)
+
+### Miglioramenti
+
+- Accesso protetto: ogni pagina area condomino verifica login e associazione condominio
+- Ticket: visualizzazione messaggi pubblici con risposte inline
+- Comunicazioni: stato lettura integrato nella dashboard
+
+## v1.5.0 - Comunicazioni massive, notifiche e solleciti (2026-05-14)
+
+### Nuove funzionalita
+
+- **Comunicazioni**: Creazione e invio comunicazioni per condominio con destinatari automatici (tutti, per scala, singola unita, singola persona)
+- **Template comunicazioni**: 4 template base (sollecito, convocazione, verbale, generico) con variabili placeholder
+- **Invio email**: Supporto SMTP configurabile da pannello + fallback su mail() PHP
+- **Impostazioni email**: Pagina configurazione SMTP con test connessione e invio di test
+- **Solleciti da morosita**: Creazione sollecito massivo direttamente dalla pagina morosita
+- **Tracciamento invii**: Log email con stato invio/errore, tracciamento lettura destinatari
+- **Area condomino**: Pagina comunicazioni ricevute con stato lettura (nuova/letta)
+- **Menu aggiornato**: Dropdown Comunicazioni con link a comunicazioni, template e impostazioni email
+
+### Database
+
+- Nuove tabelle: `comunicazioni`, `comunicazioni_destinatari`, `email_log`, `template_comunicazioni`, `impostazioni`
+- Seed: 4 template comunicazioni base
+
+## v1.4.0 - PDF, stampe professionali e report ufficiali (2026-05-13)
+
+### Nuove funzionalita
+
+- **Hub stampe** (`admin/stampe.php`): Pagina centralizzata per generare tutte le stampe con selettori
+- **Convocazione assemblea**: Lettera convocazione con OdG, date convocazioni e destinatari
+- **Verbale assemblea**: Presenze, deleghe, millesimi, quorum, OdG e firme
+- **Sollecito morosita**: Lettera sollecito con dettaglio rate scadute, residui e IBAN per pagamento
+- **Situazione contabile unita**: Estratto conto completo con rate, pagamenti, intestatari e saldo
+- **Bilancio preventivo**: Voci per categoria con totali entrate, uscite e saldo
+- **Bilancio consuntivo**: Confronto preventivo/consuntivo con scostamenti e quadrature esercizio
+- **Riparto spese**: Tabella millesimi, quote calcolate, rettifiche, esclusioni e quadratura
+- **Elenco morosi**: Lista rate scadute con proprietari, residui e giorni di ritardo
+- **Ricevuta pagamento**: Ricevuta singola con dati intestatario, importo e metodo
+- **Scheda condominio**: Anagrafica completa, unita, intestatari, esercizi e riepilogo contabile
+- **Registro documenti**: Elenco documenti con filtri per condominio e categoria
+
+### Infrastruttura stampe
+
+- `assets/css/print.css`: Foglio stile ottimizzato per stampa browser e salva-come-PDF
+- `includes/print-header.php` / `includes/print-footer.php`: Template riutilizzabili con intestazione condominio, data stampa e footer
+- Pulsante "Stampa / PDF" + "Indietro" su ogni pagina di stampa
+- Pulsanti stampa aggiunti a: dettaglio assemblea, dettaglio riparto, dettaglio condominio, morosita, preventivo, consuntivo
+- Voce "Stampe" aggiunta al menu di navigazione admin
+- Compatibilita completa con SupportHost/cPanel (HTML puro, nessuna libreria esterna)
+
 ## v1.3.0 - Riparti millesimali avanzati (2026-05-13)
 
 ### Nuove funzionalita
