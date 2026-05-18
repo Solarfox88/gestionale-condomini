@@ -7,6 +7,7 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Esercizi.php';
 require_login();
 require_admin();
+require_permission('esercizi', 'lettura');
 
 $esercizioId = isset($_GET['esercizio_id']) ? (int)$_GET['esercizio_id'] : 0;
 $condomini = get_condomini();

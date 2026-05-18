@@ -5,9 +5,11 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/EmailService.php';
 require_login();
 require_admin();
+require_permission('comunicazioni', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'salva') {
         EmailService::saveConfig($_POST);

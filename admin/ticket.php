@@ -7,11 +7,13 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Persone.php';
 require_login();
 require_admin();
+require_permission('ticket', 'lettura');
 
 $msg = $_GET['msg'] ?? '';
 if ($msg === 'eliminato') $msg = 'Ticket eliminato.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('ticket', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = Tickets::create($_POST, (int)$_SESSION['user']['id']);

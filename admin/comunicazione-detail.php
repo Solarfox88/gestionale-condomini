@@ -5,11 +5,13 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Comunicazioni.php';
 require_login();
 require_admin();
+require_permission('comunicazioni', 'lettura');
 
 $id = (int)($_GET['id'] ?? 0);
 $msg = $_GET['msg'] ?? '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
         Comunicazioni::update($id, $_POST);
@@ -31,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 
 $com = Comunicazioni::find($id);
 if (!$com) { header('Location: ' . url('/admin/comunicazioni.php')); exit; }
+require_condominio_access((int)$com['condominio_id']);
 
 $destinatari = Comunicazioni::getDestinatari($id);
 include __DIR__ . '/../includes/header.php';

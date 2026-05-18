@@ -8,9 +8,11 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Esercizi.php';
 require_login();
 require_admin();
+require_permission('pagamenti', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('pagamenti', 'scrittura');
     if (($_POST['azione'] ?? '') === 'elimina') {
         $pag = Pagamenti::find((int)$_POST['id']);
         $blocked = false;

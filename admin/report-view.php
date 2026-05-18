@@ -10,6 +10,7 @@ require_once __DIR__ . '/../app/Rate.php';
 require_once __DIR__ . '/../app/Pagamenti.php';
 require_login();
 require_admin();
+require_permission('report', 'lettura');
 
 $tipo = $_GET['tipo'] ?? '';
 $titolo = '';

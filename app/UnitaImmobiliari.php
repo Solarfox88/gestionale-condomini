@@ -4,11 +4,12 @@ require_once __DIR__ . '/../config/config.php';
 function get_unita(?int $condominioId = null): array
 {
     global $pdo;
+    $tenantFilter = tenant_condomini_filter();
     if ($condominioId) {
-        $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.condominio_id = :cid ORDER BY u.scala, u.piano, u.interno");
+        $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.condominio_id = :cid" . $tenantFilter . " ORDER BY u.scala, u.piano, u.interno");
         $stmt->execute(['cid' => $condominioId]);
     } else {
-        $stmt = $pdo->query("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id ORDER BY c.nome, u.scala, u.piano, u.interno");
+        $stmt = $pdo->query("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE 1=1" . $tenantFilter . " ORDER BY c.nome, u.scala, u.piano, u.interno");
     }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

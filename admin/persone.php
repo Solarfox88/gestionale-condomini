@@ -5,11 +5,13 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Persone.php';
 require_login();
 require_admin();
+require_permission('persone', 'lettura');
 
 $msg = $_GET['msg'] ?? '';
 if ($msg === 'eliminata') $msg = 'Persona eliminata.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('persone', 'scrittura');
     $nome = trim($_POST['nome'] ?? '');
     $cognome = trim($_POST['cognome'] ?? '');
     if ($nome !== '' && $cognome !== '') {

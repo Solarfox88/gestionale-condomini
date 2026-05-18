@@ -7,6 +7,7 @@ require_once __DIR__ . '/../app/Esercizi.php';
 require_once __DIR__ . '/../app/Preventivi.php';
 require_login();
 require_admin();
+require_permission('stampe', 'lettura');
 
 $esercizioId = isset($_GET['esercizio_id']) ? (int)$_GET['esercizio_id'] : 0;
 if ($esercizioId <= 0) { echo 'Specificare esercizio_id.'; exit; }

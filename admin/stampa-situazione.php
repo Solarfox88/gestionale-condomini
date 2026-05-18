@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Rate.php';
 require_login();
 require_admin();
+require_permission('stampe', 'lettura');
 
 Rate::aggiornaScadute();
 

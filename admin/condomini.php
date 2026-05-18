@@ -5,10 +5,12 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_login();
 require_admin();
+require_permission('condomini', 'lettura');
 
 // gestione form creazione condominio
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('condomini', 'scrittura');
     $nome = trim($_POST['nome'] ?? '');
     if ($nome !== '') {
         $data = [

@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/Persone.php';
 require_once __DIR__ . '/../app/UnitaPersone.php';
 require_login();
 require_admin();
+require_permission('persone', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $persona = get_persona($id);
@@ -13,6 +14,7 @@ if (!$persona) { echo 'Persona non trovata.'; exit; }
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('persone', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
         if (update_persona($id, $_POST)) {

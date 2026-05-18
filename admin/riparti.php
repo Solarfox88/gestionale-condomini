@@ -8,9 +8,11 @@ require_once __DIR__ . '/../app/Riparti.php';
 require_once __DIR__ . '/../app/CategorieSpesa.php';
 require_login();
 require_admin();
+require_permission('movimenti', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = Riparti::create($_POST);

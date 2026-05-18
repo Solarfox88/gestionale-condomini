@@ -11,6 +11,8 @@ class Tickets
                 JOIN condomini c ON c.id=t.condominio_id
                 JOIN users u ON u.id=t.aperto_da';
         $where = [];
+        $tf = tenant_condomini_filter();
+        if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $where[] = 't.condominio_id=:cid';

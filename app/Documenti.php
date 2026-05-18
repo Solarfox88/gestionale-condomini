@@ -9,11 +9,12 @@ require_once __DIR__ . '/../config/config.php';
 function get_documenti(?int $condominioId = null): array
 {
     global $pdo;
+    $tf = tenant_condomini_filter();
     if ($condominioId) {
-        $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.condominio_id = :cid ORDER BY d.created_at DESC");
+        $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.condominio_id = :cid" . $tf . " ORDER BY d.created_at DESC");
         $stmt->execute(['cid' => $condominioId]);
     } else {
-        $stmt = $pdo->query("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id ORDER BY d.created_at DESC");
+        $stmt = $pdo->query("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE 1=1" . $tf . " ORDER BY d.created_at DESC");
     }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

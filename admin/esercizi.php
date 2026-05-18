@@ -6,11 +6,13 @@ require_once __DIR__ . '/../app/Esercizi.php';
 require_once __DIR__ . '/../app/Condomini.php';
 require_login();
 require_admin();
+require_permission('esercizi', 'lettura');
 
 $msg = $_GET['msg'] ?? '';
 if ($msg === 'eliminato') $msg = 'Esercizio eliminato.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('esercizi', 'scrittura');
     $id = Esercizi::create($_POST);
     $msg = $id ? 'Esercizio creato.' : 'Errore nella creazione.';
     if ($id) audit_log('create', 'esercizi', (int)$id);

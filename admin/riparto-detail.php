@@ -5,13 +5,16 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Riparti.php';
 require_login();
 require_admin();
+require_permission('movimenti', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $riparto = Riparti::find($id);
 if (!$riparto) { header('Location: ' . url('/admin/riparti.php')); exit; }
+require_condominio_access((int)$riparto['condominio_id']);
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? '';
 
     if ($azione === 'aggiorna' && $riparto['stato'] === 'bozza') {

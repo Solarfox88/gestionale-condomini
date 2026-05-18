@@ -14,6 +14,8 @@ class Movimenti
                 LEFT JOIN categorie_spesa cs ON cs.id=m.categoria_id
                 LEFT JOIN persone p ON p.id=m.persona_id';
         $where = ['m.deleted_at IS NULL'];
+        $tf = tenant_condomini_filter();
+        if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $where[] = 'm.condominio_id=:cid';

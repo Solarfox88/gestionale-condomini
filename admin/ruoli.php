@@ -5,9 +5,11 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Ruoli.php';
 require_login();
 require_admin();
+require_permission('amministrazione', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('amministrazione', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $nome = trim($_POST['nome'] ?? '');

@@ -9,11 +9,13 @@ require_once __DIR__ . '/../app/UnitaImmobiliari.php';
 require_once __DIR__ . '/../app/Persone.php';
 require_login();
 require_admin();
+require_permission('rate', 'lettura');
 
 Rate::aggiornaScadute();
 $msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('rate', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea_rata') {
         if (!empty($_POST['esercizio_id']) && Esercizi::isChiuso((int)$_POST['esercizio_id'])) {

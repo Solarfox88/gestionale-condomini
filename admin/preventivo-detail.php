@@ -6,13 +6,16 @@ require_once __DIR__ . '/../app/Preventivi.php';
 require_once __DIR__ . '/../app/CategorieSpesa.php';
 require_login();
 require_admin();
+require_permission('esercizi', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $preventivo = Preventivi::find($id);
 if (!$preventivo) { echo 'Preventivo non trovato.'; exit; }
+require_condominio_access((int)$preventivo['condominio_id']);
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('esercizi', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
         if (Preventivi::update($id, $_POST)) {

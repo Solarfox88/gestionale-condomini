@@ -2,13 +2,15 @@
 require_once __DIR__ . '/../config/config.php';
 
 /**
- * Restituisce l'elenco di tutti i condomini.
+ * Restituisce l'elenco dei condomini visibili dall'utente.
  * @return array
  */
 function get_condomini(): array
 {
     global $pdo;
-    $stmt = $pdo->query("SELECT * FROM condomini ORDER BY nome ASC");
+    $filter = tenant_condomini_filter();
+    $sql = "SELECT c.* FROM condomini c WHERE 1=1" . $filter . " ORDER BY c.nome ASC";
+    $stmt = $pdo->query($sql);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 

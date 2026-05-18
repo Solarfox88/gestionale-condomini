@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_admin();
+require_permission('audit', 'lettura');
 global $pdo;
 
 $filterUser = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;

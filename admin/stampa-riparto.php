@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Riparti.php';
 require_login();
 require_admin();
+require_permission('stampe', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $riparto = Riparti::find($id);

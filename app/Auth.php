@@ -69,11 +69,16 @@ function is_logged_in(): bool
 
 /**
  * Verifica se l'utente loggato ha il ruolo di amministratore.
+ * Include: legacy admin, super_admin, admin_studio, e utenti con ruolo studio.
  * @return bool
  */
 function is_admin(): bool
 {
-    return is_logged_in() && $_SESSION['user']['role'] === 'admin';
+    if (!is_logged_in()) return false;
+    if ($_SESSION['user']['role'] === 'admin') return true;
+    // utenti con ruolo studio (collaboratore, contabile, tecnico, sola_lettura, etc.)
+    if (current_studio_id() !== null) return true;
+    return false;
 }
 
 /**

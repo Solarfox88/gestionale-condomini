@@ -13,6 +13,8 @@ class Rate
                 JOIN esercizi e ON e.id=r.esercizio_id
                 JOIN unita_immobiliari ui ON ui.id=r.unita_id';
         $where = [];
+        $tf = tenant_condomini_filter();
+        if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $where[] = 'r.condominio_id=:cid';
