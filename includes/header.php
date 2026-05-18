@@ -74,6 +74,7 @@
                                     <li><a class="dropdown-item" href="<?php echo url('/admin/backup.php'); ?>">Backup</a></li>
                                 </ul>
                             </li>
+                            <li class="nav-item"><a class="nav-link" href="<?php echo url('/admin/audit-log.php'); ?>">Audit Log</a></li>
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/admin/utenti.php'); ?>">Utenti</a></li>
                         <?php else: ?>
                             <li class="nav-item"><a class="nav-link" href="<?php echo url('/area-condomino/dashboard.php'); ?>">Dashboard</a></li>
