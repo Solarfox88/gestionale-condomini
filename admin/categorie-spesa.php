@@ -5,9 +5,11 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/CategorieSpesa.php';
 require_login();
 require_admin();
+require_permission('esercizi', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('esercizi', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = CategorieSpesa::create($_POST);

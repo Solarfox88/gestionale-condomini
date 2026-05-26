@@ -108,13 +108,53 @@ function is_super_admin(): bool
 
 /**
  * Filtra condomini per tenant se l'utente non e super_admin.
+ * @param string $alias Alias usato per la tabella condomini nella query (default 'c').
+ * In single-studio (nessun record studio_users), non filtra nulla.
  */
-function tenant_condomini_filter(): string
+function tenant_condomini_filter(string $alias = 'c'): string
 {
     if (is_super_admin()) return '';
     $sid = current_studio_id();
-    if ($sid) return " AND c.studio_id = " . (int)$sid;
+    if ($sid) return " AND {$alias}.studio_id = " . (int)$sid;
     return '';
+}
+
+/**
+ * Restituisce array di ID condomini visibili dall'utente.
+ * null = nessun filtro (super_admin o single-studio).
+ */
+function get_tenant_condomini_ids(): ?array
+{
+    if (is_super_admin()) return null;
+    $sid = current_studio_id();
+    if (!$sid) return null; // single-studio mode
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT id FROM condomini WHERE studio_id = :sid");
+    $stmt->execute(['sid' => $sid]);
+    return $stmt->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/**
+ * Verifica che un condominio_id sia accessibile dall'utente.
+ * Restituisce true se l'utente puo accedere al condominio.
+ */
+function can_access_condominio(int $condominioId): bool
+{
+    $ids = get_tenant_condomini_ids();
+    if ($ids === null) return true;
+    return in_array($condominioId, $ids);
+}
+
+/**
+ * Blocca con 403 se il condominio non e accessibile.
+ */
+function require_condominio_access(int $condominioId): void
+{
+    if (!can_access_condominio($condominioId)) {
+        header('HTTP/1.1 403 Forbidden');
+        echo 'Accesso negato a questo condominio.';
+        exit;
+    }
 }
 
 /**

@@ -6,10 +6,11 @@ class Assemblee
     public static function all(?int $condominioId = null): array
     {
         global $pdo;
-        $sql = 'SELECT a.*, c.nome AS condominio_nome FROM assemblee a JOIN condomini c ON c.id=a.condominio_id';
+        $tf = tenant_condomini_filter();
+        $sql = 'SELECT a.*, c.nome AS condominio_nome FROM assemblee a JOIN condomini c ON c.id=a.condominio_id WHERE 1=1' . $tf;
         $params = [];
         if ($condominioId) {
-            $sql .= ' WHERE a.condominio_id=:cid';
+            $sql .= ' AND a.condominio_id=:cid';
             $params['cid'] = $condominioId;
         }
         $sql .= ' ORDER BY a.data_seconda_convocazione DESC';

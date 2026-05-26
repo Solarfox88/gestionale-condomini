@@ -6,11 +6,13 @@ require_once __DIR__ . '/../app/Assemblee.php';
 require_once __DIR__ . '/../app/Condomini.php';
 require_login();
 require_admin();
+require_permission('assemblee', 'lettura');
 
 $msg = $_GET['msg'] ?? '';
 if ($msg === 'eliminata') $msg = 'Assemblea eliminata.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('assemblee', 'scrittura');
     $id = Assemblee::create($_POST);
     $msg = $id ? 'Assemblea creata.' : 'Errore.';
     if ($id) audit_log('create', 'assemblee', (int)$id);

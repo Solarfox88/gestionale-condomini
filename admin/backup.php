@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_admin();
+require_permission('import_export', 'scrittura');
 global $pdo;
 
 $msg = '';

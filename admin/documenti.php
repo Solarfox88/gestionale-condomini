@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/Documenti.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_login();
 require_admin();
+require_permission('documenti', 'lettura');
 
 // Carica documenti
 $condominioFilter = isset($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
@@ -15,6 +16,7 @@ $condomini = get_condomini();
 $msg = '';
 // Gestione upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['file']) && csrf_verify()) {
+    require_permission('documenti', 'scrittura');
     $cid = (int)($_POST['condominio_id'] ?? 0);
     $titolo = trim($_POST['titolo'] ?? '');
     $categoria = trim($_POST['categoria'] ?? 'Generale');

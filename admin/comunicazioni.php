@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Comunicazioni.php';
 require_login();
 require_admin();
+require_permission('comunicazioni', 'lettura');
 
 $msg = '';
 
@@ -35,6 +36,7 @@ if (isset($_GET['azione_sollecito']) && $_GET['azione_sollecito'] === 'massivo' 
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = Comunicazioni::create(array_merge($_POST, ['created_by' => current_user()['id']]));

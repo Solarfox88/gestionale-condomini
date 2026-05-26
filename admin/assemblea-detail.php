@@ -8,13 +8,16 @@ require_once __DIR__ . '/../app/UnitaImmobiliari.php';
 require_once __DIR__ . '/../app/UnitaPersone.php';
 require_login();
 require_admin();
+require_permission('assemblee', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $assemblea = Assemblee::find($id);
 if (!$assemblea) { echo 'Assemblea non trovata.'; exit; }
+require_condominio_access((int)$assemblea['condominio_id']);
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('assemblee', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
         Assemblee::update($id, $_POST);

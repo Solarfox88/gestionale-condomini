@@ -6,16 +6,18 @@ class Riparti
     public static function all(?int $condominioId = null): array
     {
         global $pdo;
+        $tf = tenant_condomini_filter();
         $sql = 'SELECT r.*, c.nome AS condominio_nome, e.nome AS esercizio_nome,
                 cs.nome AS categoria_nome, tm.nome AS tabella_nome
                 FROM riparti r
                 JOIN condomini c ON c.id = r.condominio_id
                 JOIN esercizi e ON e.id = r.esercizio_id
                 LEFT JOIN categorie_spesa cs ON cs.id = r.categoria_id
-                LEFT JOIN tabelle_millesimali tm ON tm.id = r.tabella_personalizzata_id';
+                LEFT JOIN tabelle_millesimali tm ON tm.id = r.tabella_personalizzata_id
+                WHERE 1=1' . $tf;
         $params = [];
         if ($condominioId) {
-            $sql .= ' WHERE r.condominio_id = :cid';
+            $sql .= ' AND r.condominio_id = :cid';
             $params['cid'] = $condominioId;
         }
         $sql .= ' ORDER BY r.created_at DESC';

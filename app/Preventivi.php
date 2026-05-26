@@ -11,6 +11,8 @@ class Preventivi
                 JOIN condomini c ON c.id=p.condominio_id
                 JOIN esercizi e ON e.id=p.esercizio_id';
         $where = [];
+        $tf = tenant_condomini_filter();
+        if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $where[] = 'p.condominio_id=:cid';

@@ -5,6 +5,7 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_login();
 require_admin();
+require_permission('condomini', 'scrittura');
 
 // Recupera l'ID del condominio
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -13,6 +14,7 @@ if (!$condominio) {
     echo 'Condominio non trovato.';
     exit;
 }
+require_condominio_access($id);
 
 // gestione aggiornamento
 $msg = '';

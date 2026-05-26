@@ -6,13 +6,16 @@ require_once __DIR__ . '/../app/Tickets.php';
 require_once __DIR__ . '/../app/Persone.php';
 require_login();
 require_admin();
+require_permission('ticket', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $ticket = Tickets::find($id);
 if (!$ticket) { echo 'Ticket non trovato.'; exit; }
+require_condominio_access((int)$ticket['condominio_id']);
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('ticket', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
         Tickets::update($id, $_POST);

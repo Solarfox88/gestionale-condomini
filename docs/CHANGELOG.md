@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.1.0 - Hardening finale multi-tenant (2026-05-12)
+
+### Sicurezza e permessi
+- **require_permission()** applicato a tutte le 50 pagine admin (lettura) e 30 azioni POST (scrittura)
+- **require_condominio_access()** su tutte le pagine detail (condominio, esercizio, assemblea, ticket, comunicazione, riparto, preventivo, unita)
+- **tenant_condomini_filter()** su tutte le query model (Condomini, Unita, Persone, Documenti, Esercizi, Movimenti, Rate, Pagamenti, Tickets, Assemblee, Comunicazioni, Riparti, Preventivi)
+- **Menu dinamico**: ogni voce visibile solo se l'utente ha il permesso sul modulo corrispondente
+- **Download documenti**: controllo tenant prima del download
+- **Seed permessi**: 29 permessi su 14 moduli, assegnati ai 9 ruoli di sistema
+
+### Retrocompatibilita
+- Single-studio (nessun studio_id): tutte le funzioni filtro restituiscono nessun filtro, comportamento identico a pre-hardening
+- Legacy admin (role=admin senza studio): accesso completo (super_admin implicito)
+
 ## v2.0.0 - Multi-studio, tenant, ruoli granulari e SaaS readiness (2026-05-12)
 
 ### Nuove funzionalita

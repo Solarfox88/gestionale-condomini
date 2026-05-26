@@ -7,11 +7,13 @@ require_once __DIR__ . '/../app/UnitaImmobiliari.php';
 require_once __DIR__ . '/../app/Riparti.php';
 require_login();
 require_admin();
+require_permission('movimenti', 'lettura');
 
 $msg = '';
 $condominioId = isset($_GET['condominio_id']) && $_GET['condominio_id'] !== '' ? (int)$_GET['condominio_id'] : null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? 'salva_standard';
     $condominioId = (int)$_POST['condominio_id'];
 

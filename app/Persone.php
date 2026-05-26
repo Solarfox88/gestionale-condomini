@@ -4,7 +4,19 @@ require_once __DIR__ . '/../config/config.php';
 function get_persone(): array
 {
     global $pdo;
-    $stmt = $pdo->query("SELECT * FROM persone ORDER BY cognome ASC, nome ASC");
+    $tenantIds = get_tenant_condomini_ids();
+    if ($tenantIds !== null && count($tenantIds) > 0) {
+        $placeholders = implode(',', array_fill(0, count($tenantIds), '?'));
+        $stmt = $pdo->prepare("SELECT DISTINCT p.* FROM persone p
+            JOIN unita_persone up ON up.persona_id = p.id
+            JOIN unita_immobiliari u ON u.id = up.unita_id
+            WHERE u.condominio_id IN ($placeholders) ORDER BY p.cognome ASC, p.nome ASC");
+        $stmt->execute(array_values($tenantIds));
+    } elseif ($tenantIds !== null && count($tenantIds) === 0) {
+        return [];
+    } else {
+        $stmt = $pdo->query("SELECT * FROM persone ORDER BY cognome ASC, nome ASC");
+    }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 

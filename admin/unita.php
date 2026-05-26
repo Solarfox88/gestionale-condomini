@@ -5,9 +5,11 @@ require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/UnitaImmobiliari.php';
 require_login();
 require_admin();
+require_permission('unita', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('unita', 'scrittura');
     $condominioId = (int)($_POST['condominio_id'] ?? 0);
     if ($condominioId > 0) {
         if (create_unita($_POST)) {

@@ -5,6 +5,7 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Condomini.php';
 require_login();
 require_admin();
+require_permission('stampe', 'lettura');
 
 $condId = isset($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
 $categoria = isset($_GET['categoria']) ? trim($_GET['categoria']) : '';

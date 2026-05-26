@@ -6,6 +6,7 @@ require_once __DIR__ . '/../app/UnitaPersone.php';
 require_once __DIR__ . '/../app/Persone.php';
 require_login();
 require_admin();
+require_permission('unita', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $unita = get_unita_singola($id);
@@ -13,9 +14,13 @@ if (!$unita) {
     echo 'Unita non trovata.';
     exit;
 }
+if (isset($unita['condominio_id'])) {
+    require_condominio_access((int)$unita['condominio_id']);
+}
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('unita', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna_unita') {
         $_POST['condominio_id'] = $unita['condominio_id'];

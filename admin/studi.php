@@ -6,11 +6,13 @@ require_once __DIR__ . '/../app/Studi.php';
 require_once __DIR__ . '/../app/Ruoli.php';
 require_login();
 require_admin();
+require_permission('amministrazione', 'lettura');
 
 global $pdo;
 $msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('amministrazione', 'scrittura');
     $azione = $_POST['azione'] ?? 'crea';
     if ($azione === 'crea') {
         $nome = trim($_POST['nome'] ?? '');

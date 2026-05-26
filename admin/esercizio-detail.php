@@ -7,15 +7,18 @@ require_once __DIR__ . '/../app/Movimenti.php';
 require_once __DIR__ . '/../app/Preventivi.php';
 require_login();
 require_admin();
+require_permission('esercizi', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $esercizio = Esercizi::find($id);
 if (!$esercizio) { echo 'Esercizio non trovato.'; exit; }
+require_condominio_access((int)$esercizio['condominio_id']);
 
 $isChiuso = ($esercizio['stato'] === 'chiuso');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('esercizi', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna' && !$isChiuso) {
         if (Esercizi::update($id, $_POST)) {

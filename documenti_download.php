@@ -14,6 +14,11 @@ if (!$documento) {
     exit;
 }
 
+// Controllo tenant: admin con studio possono scaricare solo i propri condomini
+if (is_admin()) {
+    require_condominio_access((int)$documento['condominio_id']);
+}
+
 // Permesso: gli admin possono scaricare tutto; i condomini solo se condominio_id corrisponde e visibilità corretta.
 if (!is_admin()) {
     $userId = $_SESSION['user']['id'];

@@ -8,6 +8,7 @@ require_once __DIR__ . '/../app/Esercizi.php';
 require_once __DIR__ . '/../app/Riparti.php';
 require_login();
 require_admin();
+require_permission('stampe', 'lettura');
 
 $condomini = get_condomini();
 $assemblee = Assemblee::all();

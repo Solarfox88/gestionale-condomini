@@ -5,11 +5,12 @@ class Comunicazioni
     public static function all(?int $condominioId = null, ?string $stato = null): array
     {
         global $pdo;
+        $tf = tenant_condomini_filter('co');
         $sql = 'SELECT c.*, co.nome AS condominio_nome, u.name AS creato_da_nome
                 FROM comunicazioni c
                 JOIN condomini co ON co.id = c.condominio_id
                 LEFT JOIN users u ON u.id = c.created_by
-                WHERE 1=1';
+                WHERE 1=1' . $tf;
         $params = [];
         if ($condominioId) { $sql .= ' AND c.condominio_id = :cid'; $params['cid'] = $condominioId; }
         if ($stato) { $sql .= ' AND c.stato = :stato'; $params['stato'] = $stato; }

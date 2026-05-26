@@ -6,11 +6,12 @@ class Esercizi
     public static function all(?int $condominioId = null): array
     {
         global $pdo;
+        $tf = tenant_condomini_filter();
         if ($condominioId) {
-            $stmt = $pdo->prepare('SELECT e.*, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id WHERE e.condominio_id=:cid ORDER BY e.data_inizio DESC');
+            $stmt = $pdo->prepare('SELECT e.*, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id WHERE e.condominio_id=:cid' . $tf . ' ORDER BY e.data_inizio DESC');
             $stmt->execute(['cid' => $condominioId]);
         } else {
-            $stmt = $pdo->query('SELECT e.*, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id ORDER BY e.data_inizio DESC');
+            $stmt = $pdo->query('SELECT e.*, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id WHERE 1=1' . $tf . ' ORDER BY e.data_inizio DESC');
         }
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

@@ -15,6 +15,8 @@ class Pagamenti
                 JOIN unita_immobiliari ui ON ui.id=r.unita_id
                 LEFT JOIN persone p ON p.id=pg.persona_id';
         $where = [];
+        $tf = tenant_condomini_filter();
+        if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $where[] = 'r.condominio_id=:cid';

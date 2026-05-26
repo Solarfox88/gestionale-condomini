@@ -5,9 +5,11 @@ require_once __DIR__ . '/../app/Users.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_login();
 require_admin();
+require_permission('amministrazione', 'lettura');
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    require_permission('amministrazione', 'scrittura');
     $userId = (int)($_POST['user_id'] ?? 0);
     $role = $_POST['role'] ?? 'condomino';
     $status = $_POST['status'] ?? 'pending';
