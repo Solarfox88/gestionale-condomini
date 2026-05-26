@@ -497,4 +497,94 @@ CREATE TABLE IF NOT EXISTS email_log (
     FOREIGN KEY (comunicazione_id) REFERENCES comunicazioni(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Estensione dati fiscali fornitori (collegata a persone di tipo fornitore/azienda)
+CREATE TABLE IF NOT EXISTS fornitori_fiscale (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    persona_id INT NOT NULL,
+    regime_fiscale ENUM('ordinario','forfettario','minimi','esente','altro') NOT NULL DEFAULT 'ordinario',
+    tipo_ritenuta ENUM('acconto','titolo_imposta','non_soggetto') NOT NULL DEFAULT 'acconto',
+    aliquota_ritenuta DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+    codice_tributo VARCHAR(10) NOT NULL DEFAULT '1040',
+    causale_pagamento VARCHAR(5) NOT NULL DEFAULT 'A',
+    iban VARCHAR(34) NULL,
+    banca VARCHAR(190) NULL,
+    note TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_persona_fiscale (persona_id),
+    FOREIGN KEY (persona_id) REFERENCES persone(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Ritenute d'acconto su movimenti/fatture fornitore
+CREATE TABLE IF NOT EXISTS ritenute (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    condominio_id INT NOT NULL,
+    esercizio_id INT NOT NULL,
+    movimento_id INT NULL,
+    fornitore_id INT NOT NULL,
+    importo_lordo DECIMAL(12,2) NOT NULL,
+    imponibile_ritenuta DECIMAL(12,2) NOT NULL,
+    aliquota DECIMAL(5,2) NOT NULL DEFAULT 20.00,
+    importo_ritenuta DECIMAL(12,2) NOT NULL,
+    netto_pagare DECIMAL(12,2) NOT NULL,
+    codice_tributo VARCHAR(10) NOT NULL DEFAULT '1040',
+    causale_pagamento VARCHAR(5) NOT NULL DEFAULT 'A',
+    data_fattura DATE NULL,
+    numero_fattura VARCHAR(50) NULL,
+    data_pagamento_fattura DATE NULL,
+    data_versamento DATE NULL,
+    stato ENUM('da_versare','versata','esclusa') NOT NULL DEFAULT 'da_versare',
+    note TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE,
+    FOREIGN KEY (esercizio_id) REFERENCES esercizi(id) ON DELETE CASCADE,
+    FOREIGN KEY (movimento_id) REFERENCES movimenti(id) ON DELETE SET NULL,
+    FOREIGN KEY (fornitore_id) REFERENCES persone(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Prospetti F24 (versamenti ritenute)
+CREATE TABLE IF NOT EXISTS f24_versamenti (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    condominio_id INT NOT NULL,
+    periodo_riferimento VARCHAR(7) NOT NULL COMMENT 'YYYY-MM',
+    anno_riferimento INT NOT NULL,
+    mese_riferimento INT NOT NULL,
+    totale_ritenute DECIMAL(12,2) NOT NULL DEFAULT 0,
+    data_scadenza DATE NOT NULL,
+    data_versamento DATE NULL,
+    stato ENUM('da_versare','versato','parziale') NOT NULL DEFAULT 'da_versare',
+    ricevuta_path VARCHAR(255) NULL,
+    note TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Collegamento ritenute a versamento F24
+CREATE TABLE IF NOT EXISTS f24_ritenute (
+    f24_id INT NOT NULL,
+    ritenuta_id INT NOT NULL,
+    PRIMARY KEY (f24_id, ritenuta_id),
+    FOREIGN KEY (f24_id) REFERENCES f24_versamenti(id) ON DELETE CASCADE,
+    FOREIGN KEY (ritenuta_id) REFERENCES ritenute(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Scadenziario fiscale
+CREATE TABLE IF NOT EXISTS scadenze_fiscali (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    condominio_id INT NULL COMMENT 'NULL = scadenza generica per studio',
+    tipo ENUM('ritenuta','f24','cu','mod770','iva','imu','altro') NOT NULL DEFAULT 'altro',
+    descrizione VARCHAR(255) NOT NULL,
+    data_scadenza DATE NOT NULL,
+    stato ENUM('aperta','completata','scaduta') NOT NULL DEFAULT 'aperta',
+    anno_riferimento INT NULL,
+    importo DECIMAL(12,2) NULL,
+    note TEXT NULL,
+    completata_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 SET FOREIGN_KEY_CHECKS = 1;

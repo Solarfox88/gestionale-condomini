@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.2.0 - Adempimenti fiscali italiani (2026-05-12)
+
+### Nuove funzionalita
+- **Dashboard fiscale** (`admin/fiscale.php`): riepilogo ritenute, scadenze scadute/imminenti, totali annuali
+- **Ritenute d'acconto** (`admin/ritenute.php`): CRUD completo, calcolo automatico importo ritenuta/netto, export CSV
+- **Prospetti F24** (`admin/f24.php`): creazione, collegamento ritenute, ricalcolo totali, stato versamento, export CSV
+- **CU / Modello 770** (`admin/cu.php`): riepilogo compensi per fornitore/anno, export CSV CU e 770
+- **Scadenziario fiscale** (`admin/scadenze-fiscali.php`): scadenze per tipo (ritenuta, F24, CU, 770, IVA, IMU), filtri, completamento
+- **Anagrafica fiscale fornitori** (`admin/fornitori-fiscale.php`): regime fiscale, aliquota, codice tributo, causale, IBAN
+
+### Database
+- Nuove tabelle: `fornitori_fiscale`, `ritenute`, `f24_versamenti`, `f24_ritenute`, `scadenze_fiscali`
+
+### Permessi
+- Nuovo modulo `fiscale` (lettura/scrittura) con assegnazione a admin_studio, collaboratore, contabile
+- Tenant filter su tutte le query fiscali
+- Menu dropdown Fiscale visibile solo con permesso
+
 ## v2.1.0 - Hardening finale multi-tenant (2026-05-12)
 
 ### Sicurezza e permessi
