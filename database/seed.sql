@@ -79,6 +79,8 @@ INSERT IGNORE INTO permessi (modulo, azione, descrizione) VALUES
 ('import_export', 'lettura', 'Accesso a export CSV'),
 ('import_export', 'scrittura', 'Import CSV e backup'),
 ('audit', 'lettura', 'Visualizza audit log'),
+('fiscale', 'lettura', 'Visualizza ritenute, F24, CU, scadenze fiscali'),
+('fiscale', 'scrittura', 'Gestisci ritenute, F24, CU, scadenze fiscali'),
 ('amministrazione', 'lettura', 'Visualizza utenti e impostazioni'),
 ('amministrazione', 'scrittura', 'Gestisci utenti, ruoli, studi');
 
@@ -91,10 +93,10 @@ SELECT r.id, p.id FROM ruoli r, permessi p WHERE r.slug = 'admin_studio';
 INSERT IGNORE INTO ruolo_permessi (ruolo_id, permesso_id)
 SELECT r.id, p.id FROM ruoli r, permessi p WHERE r.slug = 'collaboratore' AND p.modulo NOT IN ('amministrazione', 'audit');
 
--- contabile: contabilita completa + lettura anagrafiche
+-- contabile: contabilita completa + fiscale + lettura anagrafiche
 INSERT IGNORE INTO ruolo_permessi (ruolo_id, permesso_id)
 SELECT r.id, p.id FROM ruoli r, permessi p WHERE r.slug = 'contabile' AND (
-    p.modulo IN ('esercizi', 'movimenti', 'rate', 'pagamenti', 'report', 'stampe', 'import_export')
+    p.modulo IN ('esercizi', 'movimenti', 'rate', 'pagamenti', 'report', 'stampe', 'import_export', 'fiscale')
     OR (p.modulo IN ('condomini', 'unita', 'persone', 'documenti') AND p.azione = 'lettura')
 );
 

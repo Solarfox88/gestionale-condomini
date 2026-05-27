@@ -74,6 +74,20 @@
                                 </ul>
                             </li>
                             <?php endif; ?>
+                            <?php if (user_can('fiscale')): ?>
+                            <li class="nav-item dropdown">
+                                <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">Fiscale</a>
+                                <ul class="dropdown-menu">
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/fiscale.php'); ?>">Dashboard fiscale</a></li>
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/ritenute.php'); ?>">Ritenute</a></li>
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/f24.php'); ?>">F24</a></li>
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/cu.php'); ?>">CU / 770</a></li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/scadenze-fiscali.php'); ?>">Scadenziario</a></li>
+                                    <li><a class="dropdown-item" href="<?php echo url('/admin/fornitori-fiscale.php'); ?>">Fornitori fiscale</a></li>
+                                </ul>
+                            </li>
+                            <?php endif; ?>
                             <?php if (user_can('stampe')): ?><li class="nav-item"><a class="nav-link" href="<?php echo url('/admin/stampe.php'); ?>">Stampe</a></li><?php endif; ?>
                             <?php if (user_can('import_export')): ?>
                             <li class="nav-item dropdown">
