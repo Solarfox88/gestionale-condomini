@@ -1,20 +1,22 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/Studi.php';
 
 /**
  * Restituisce l'elenco dei documenti per un dato condominio o per tutti.
  * @param int|null $condominioId
  * @return array
  */
-function get_documenti(?int $condominioId = null): array
+function get_documenti(?int $condominioId = null, bool $includeDeleted = false): array
 {
     global $pdo;
     $tf = tenant_condomini_filter();
+    $del = $includeDeleted ? '' : ' AND d.deleted_at IS NULL';
     if ($condominioId) {
-        $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.condominio_id = :cid" . $tf . " ORDER BY d.created_at DESC");
+        $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.condominio_id = :cid" . $del . $tf . " ORDER BY d.created_at DESC");
         $stmt->execute(['cid' => $condominioId]);
     } else {
-        $stmt = $pdo->query("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE 1=1" . $tf . " ORDER BY d.created_at DESC");
+        $stmt = $pdo->query("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE 1=1" . $del . $tf . " ORDER BY d.created_at DESC");
     }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -36,6 +38,10 @@ function upload_documento(array $file, int $condominioId, string $titolo, string
         return false;
     }
     if ($file['size'] > UPLOAD_MAX_SIZE) {
+        return false;
+    }
+    // Controllo quota storage dello studio (se il metodo e disponibile)
+    if (!documento_storage_quota_ok($condominioId, (int)$file['size'])) {
         return false;
     }
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
@@ -74,6 +80,29 @@ function upload_documento(array $file, int $condominioId, string $titolo, string
 }
 
 /**
+ * Verifica il limite di storage dello studio proprietario del condominio.
+ * Usa Studi::withinStorageLimit() se disponibile; in caso contrario (metodo
+ * non ancora implementato o condominio senza studio) non blocca l'upload.
+ * @param int $condominioId
+ * @param int $bytes Dimensione in byte del file da caricare
+ * @return bool true se il caricamento e consentito
+ */
+function documento_storage_quota_ok(int $condominioId, int $bytes): bool
+{
+    if (!method_exists('Studi', 'withinStorageLimit')) {
+        return true;
+    }
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT studio_id FROM condomini WHERE id = :cid");
+    $stmt->execute(['cid' => $condominioId]);
+    $studioId = $stmt->fetchColumn();
+    if (!$studioId) {
+        return true;
+    }
+    return (bool)Studi::withinStorageLimit((int)$studioId, $bytes);
+}
+
+/**
  * Recupera un documento per ID.
  * @param int $id
  * @return array|null
@@ -81,8 +110,47 @@ function upload_documento(array $file, int $condominioId, string $titolo, string
 function get_documento(int $id): ?array
 {
     global $pdo;
-    $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.id = :id");
+    $stmt = $pdo->prepare("SELECT d.*, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON d.condominio_id = c.id WHERE d.id = :id AND d.deleted_at IS NULL");
     $stmt->execute(['id' => $id]);
     $doc = $stmt->fetch(PDO::FETCH_ASSOC);
     return $doc ?: null;
+}
+
+/**
+ * Aggiorna i metadati di un documento (titolo, categoria, visibilità, unità).
+ * @param int $id
+ * @param array $data Chiavi: titolo, categoria, visibility, unita_id
+ * @return bool
+ */
+function update_documento(int $id, array $data): bool
+{
+    global $pdo;
+    $stmt = $pdo->prepare("UPDATE documenti SET titolo = :titolo, categoria = :categoria, visibility = :visibility, unita_id = :unita_id WHERE id = :id");
+    return $stmt->execute([
+        'titolo' => $data['titolo'],
+        'categoria' => $data['categoria'],
+        'visibility' => $data['visibility'],
+        'unita_id' => $data['unita_id'] ?? null,
+        'id' => $id,
+    ]);
+}
+
+/**
+ * Soft delete di un documento (imposta deleted_at).
+ */
+function delete_documento(int $id): bool
+{
+    global $pdo;
+    $stmt = $pdo->prepare("UPDATE documenti SET deleted_at = NOW() WHERE id = :id AND deleted_at IS NULL");
+    return $stmt->execute(['id' => $id]);
+}
+
+/**
+ * Ripristina un documento precedentemente eliminato (soft delete).
+ */
+function restore_documento(int $id): bool
+{
+    global $pdo;
+    $stmt = $pdo->prepare("UPDATE documenti SET deleted_at = NULL WHERE id = :id AND deleted_at IS NOT NULL");
+    return $stmt->execute(['id' => $id]);
 }

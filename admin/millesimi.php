@@ -11,11 +11,13 @@ require_permission('movimenti', 'lettura');
 
 $msg = '';
 $condominioId = isset($_GET['condominio_id']) && $_GET['condominio_id'] !== '' ? (int)$_GET['condominio_id'] : null;
+if ($condominioId) require_condominio_access($condominioId);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? 'salva_standard';
     $condominioId = (int)$_POST['condominio_id'];
+    if ($condominioId) require_condominio_access($condominioId);
 
     if ($azione === 'salva_standard') {
         $unitaIds = $_POST['unita_id'] ?? [];

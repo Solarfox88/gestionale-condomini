@@ -3,7 +3,7 @@
  * Test E2E per EPIC #14 — Import/export, migrazione dati e backup
  */
 
-$base = 'http://localhost:8080';
+$base = getenv('E2E_BASE_URL') ?: 'http://localhost:8080';
 $cookie = '/tmp/test_e2e_14_cookie.txt';
 $passed = 0; $failed = 0; $total = 0;
 
@@ -51,7 +51,10 @@ function post_file($url, $fields, $filePath, $fileField = 'csv_file') {
     return ['body' => $r, 'code' => $code];
 }
 
-$pdo = new PDO('mysql:host=127.0.0.1;dbname=condomini_db;charset=utf8mb4', 'db_user', 'db_password', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo = new PDO(
+    'mysql:host=' . (getenv('E2E_DB_HOST') ?: '127.0.0.1') . ';dbname=' . (getenv('E2E_DB_NAME') ?: 'condomini_db') . ';charset=utf8mb4',
+    getenv('E2E_DB_USER') ?: '',
+    getenv('E2E_DB_PASS') ?: '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 
 // ============================================================
 // SETUP

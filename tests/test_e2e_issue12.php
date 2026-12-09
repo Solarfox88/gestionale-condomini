@@ -6,7 +6,7 @@
  * assemblee, comunicazioni, ticket, accesso protetto.
  */
 
-$base = 'http://localhost:8080';
+$base = getenv('E2E_BASE_URL') ?: 'http://localhost:8080';
 $cookie = '/tmp/test_e2e_12_cookie.txt';
 $cookieAdmin = '/tmp/test_e2e_12_admin_cookie.txt';
 $passed = 0; $failed = 0; $total = 0;
@@ -42,10 +42,15 @@ function post($url, $data, $ck = null) {
     return ['body' => $r, 'code' => $code];
 }
 
-// DB connection for verification
-$pdo = new PDO('mysql:host=127.0.0.1;dbname=condomini_db;charset=utf8mb4', 'db_user', 'db_password', [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-]);
+// DB connection for verification (credenziali via variabili d'ambiente E2E_DB_*)
+$pdo = new PDO(
+    'mysql:host=' . (getenv('E2E_DB_HOST') ?: '127.0.0.1') . ';dbname=' . (getenv('E2E_DB_NAME') ?: 'condomini_db') . ';charset=utf8mb4',
+    getenv('E2E_DB_USER') ?: '',
+    getenv('E2E_DB_PASS') ?: '',
+    [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
+    ]
+);
 
 // ============================================================
 // SETUP: Create test data via admin
@@ -111,7 +116,7 @@ test('Registrazione condomino', $condominoUserId > 0);
 
 // Approve condomino + associate to condominio
 $pdo->exec("UPDATE users SET status='active' WHERE id=$condominoUserId");
-$pdo->exec("INSERT INTO condomini_users (user_id, condominio_id, relation_type) VALUES ($condominoUserId, $condId, 'proprietario')");
+$pdo->exec("INSERT INTO condomini_users (user_id, condominio_id, relation_type, approved_at) VALUES ($condominoUserId, $condId, 'proprietario', NOW())");
 test('Condomino approvato e associato', true);
 
 // ============================================================

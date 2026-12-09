@@ -9,7 +9,7 @@ $userId = (int)$_SESSION['user']['id'];
 global $pdo;
 
 $condIds = [];
-$stmt = $pdo->prepare("SELECT condominio_id FROM condomini_users WHERE user_id = :uid");
+$stmt = $pdo->prepare("SELECT condominio_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL");
 $stmt->execute(['uid' => $userId]);
 $condIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
 

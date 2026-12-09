@@ -12,15 +12,27 @@ require_login();
 $userId = (int)$_SESSION['user']['id'];
 global $pdo;
 
-$stmt = $pdo->prepare("SELECT c.* FROM condomini c JOIN condomini_users cu ON cu.condominio_id = c.id WHERE cu.user_id = :uid ORDER BY c.nome");
+$stmt = $pdo->prepare("SELECT c.* FROM condomini c JOIN condomini_users cu ON cu.condominio_id = c.id WHERE cu.user_id = :uid AND cu.approved_at IS NOT NULL ORDER BY c.nome");
 $stmt->execute(['uid' => $userId]);
 $condomini = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Unita associate al condomino (approvate), indicizzate per condominio
+$myUnita = [];
+$stmtU = $pdo->prepare("SELECT condominio_id, unita_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL AND unita_id IS NOT NULL");
+$stmtU->execute(['uid' => $userId]);
+foreach ($stmtU->fetchAll(PDO::FETCH_ASSOC) as $r) {
+    $myUnita[(int)$r['condominio_id']][] = (int)$r['unita_id'];
+}
 
 $documenti = [];
 foreach ($condomini as $c) {
     $docs = get_documenti((int)$c['id']);
     foreach ($docs as $d) {
         if ($d['visibility'] === 'pubblico' || $d['visibility'] === 'condominio') {
+            $documenti[] = $d;
+        } elseif ($d['visibility'] === 'unita'
+            && !empty($d['unita_id'])
+            && in_array((int)$d['unita_id'], $myUnita[(int)$d['condominio_id']] ?? [], true)) {
             $documenti[] = $d;
         }
     }
@@ -65,7 +77,7 @@ if ($condIds) {
 
 $comNonLette = 0;
 try {
-    $stmtCom = $pdo->prepare("SELECT COUNT(DISTINCT c.id) FROM comunicazioni_destinatari cd JOIN comunicazioni c ON c.id=cd.comunicazione_id JOIN condomini_users cu ON cu.condominio_id=c.condominio_id WHERE cu.user_id=:uid AND c.stato='inviata' AND cd.letto_at IS NULL");
+    $stmtCom = $pdo->prepare("SELECT COUNT(DISTINCT c.id) FROM comunicazioni_destinatari cd JOIN comunicazioni c ON c.id=cd.comunicazione_id JOIN condomini_users cu ON cu.condominio_id=c.condominio_id WHERE cu.user_id=:uid AND cu.approved_at IS NOT NULL AND c.stato='inviata' AND cd.letto_at IS NULL");
     $stmtCom->execute(['uid' => $userId]);
     $comNonLette = (int)$stmtCom->fetchColumn();
 } catch (Exception $e) {}

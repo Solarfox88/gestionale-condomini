@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/Helpers.php';
+require_once __DIR__ . '/../app/Studi.php';
 require_login();
 require_admin();
 require_permission('condomini', 'lettura');
@@ -13,25 +14,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('condomini', 'scrittura');
     $nome = trim($_POST['nome'] ?? '');
     if ($nome !== '') {
-        $data = [
-            'nome' => $nome,
-            'codice_fiscale' => $_POST['codice_fiscale'] ?? null,
-            'indirizzo' => $_POST['indirizzo'] ?? null,
-            'comune' => $_POST['comune'] ?? null,
-            'provincia' => $_POST['provincia'] ?? null,
-            'cap' => $_POST['cap'] ?? null,
-            'iban' => $_POST['iban'] ?? null,
-            'banca' => $_POST['banca'] ?? null,
-            'email' => $_POST['email'] ?? null,
-            'pec' => $_POST['pec'] ?? null,
-            'note' => $_POST['note'] ?? null,
-            'status' => 'active',
-        ];
-        if (create_condominio($data)) {
-            audit_log('create', 'condomini', (int)$pdo->lastInsertId(), $nome);
-            $msg = 'Condominio creato con successo.';
+        $studioId = current_studio_id();
+        if (!is_super_admin() && $studioId && !Studi::canCreateCondominio($studioId)) {
+            $studio = Studi::find($studioId);
+            $msg = 'Limite piano raggiunto: max ' . (int)$studio['max_condomini'] . ' condomini.';
         } else {
-            $msg = 'Errore nella creazione del condominio.';
+            $data = [
+                'nome' => $nome,
+                'codice_fiscale' => $_POST['codice_fiscale'] ?? null,
+                'indirizzo' => $_POST['indirizzo'] ?? null,
+                'comune' => $_POST['comune'] ?? null,
+                'provincia' => $_POST['provincia'] ?? null,
+                'cap' => $_POST['cap'] ?? null,
+                'iban' => $_POST['iban'] ?? null,
+                'banca' => $_POST['banca'] ?? null,
+                'email' => $_POST['email'] ?? null,
+                'pec' => $_POST['pec'] ?? null,
+                'note' => $_POST['note'] ?? null,
+                'status' => 'active',
+            ];
+            if (create_condominio($data)) {
+                audit_log('create', 'condomini', (int)$pdo->lastInsertId(), $nome);
+                $msg = 'Condominio creato con successo.';
+            } else {
+                $msg = 'Errore nella creazione del condominio.';
+            }
         }
     } else {
         $msg = 'Il campo nome è obbligatorio.';
@@ -43,6 +50,7 @@ $condomini = get_condomini();
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Gestione Condomini</h2>
+<?php render_studio_switcher(); ?>
 <?php if ($msg): ?>
     <div class="alert alert-info"><?php echo htmlspecialchars($msg); ?></div>
 <?php endif; ?>

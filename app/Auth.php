@@ -32,6 +32,56 @@ function login_user(string $email, string $password): bool
 }
 
 /**
+ * Verifica se la coppia email+IP ha superato il numero massimo di
+ * tentativi di login falliti nella finestra di lock (15 minuti).
+ * @param string $email
+ * @param string $ip
+ * @return bool
+ */
+function login_too_many_attempts(string $email, string $ip): bool
+{
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE email = :email AND ip_address = :ip AND attempted_at > (NOW() - INTERVAL 15 MINUTE)");
+        $stmt->execute(['email' => $email, 'ip' => $ip]);
+        return (int)$stmt->fetchColumn() >= 5;
+    } catch (PDOException $e) {
+        // Tabella non ancora migrata: non bloccare il login
+        return false;
+    }
+}
+
+/**
+ * Registra un tentativo di login fallito per la coppia email+IP.
+ */
+function login_record_failed_attempt(string $email, string $ip): void
+{
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare("INSERT INTO login_attempts (email, ip_address, attempted_at) VALUES (:email, :ip, NOW())");
+        $stmt->execute(['email' => $email, 'ip' => $ip]);
+        // Pulizia opportunistica dei tentativi piu vecchi di 24 ore
+        $pdo->exec("DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 24 HOUR)");
+    } catch (PDOException $e) {
+        // Tabella non ancora migrata
+    }
+}
+
+/**
+ * Azzera i tentativi falliti per la coppia email+IP (dopo login riuscito).
+ */
+function login_clear_attempts(string $email, string $ip): void
+{
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare("DELETE FROM login_attempts WHERE email = :email AND ip_address = :ip");
+        $stmt->execute(['email' => $email, 'ip' => $ip]);
+    } catch (PDOException $e) {
+        // Tabella non ancora migrata
+    }
+}
+
+/**
  * Registra un nuovo utente come condomino (status pending).
  * @param array $data
  * @return bool|string Ritorna l'ID dell'utente in caso di successo, false altrimenti.

@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     // Validazioni di base
     if ($name === '') $errors[] = 'Il nome è obbligatorio.';
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = 'Email non valida.';
-    if (strlen($password) < 6) $errors[] = 'La password deve contenere almeno 6 caratteri.';
+    if (strlen($password) < 8) $errors[] = 'La password deve contenere almeno 8 caratteri.';
     if ($password !== $password_confirm) $errors[] = 'Le password non coincidono.';
 
     if (empty($errors)) {

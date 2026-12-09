@@ -74,6 +74,7 @@ $users = $pdo->query("SELECT id, name, email FROM users ORDER BY name")->fetchAl
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Gestione Studi / Tenant</h2>
+<?php render_studio_switcher(); ?>
 <?php if ($msg): ?><div class="alert alert-info"><?php echo h($msg); ?></div><?php endif; ?>
 
 <div class="row">

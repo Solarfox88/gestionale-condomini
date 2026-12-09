@@ -37,6 +37,7 @@ if ($search !== '') {
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Anagrafiche Persone</h2>
+<?php render_studio_switcher(); ?>
 <?php if ($msg): ?><div class="alert alert-info"><?php echo h($msg); ?></div><?php endif; ?>
 
 <form method="get" class="mb-3">

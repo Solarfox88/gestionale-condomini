@@ -19,20 +19,42 @@ if (is_admin()) {
     require_condominio_access((int)$documento['condominio_id']);
 }
 
-// Permesso: gli admin possono scaricare tutto; i condomini solo se condominio_id corrisponde e visibilità corretta.
+// Permesso: gli admin possono scaricare tutto; i condomini solo se autorizzati
+// sul condominio DEL DOCUMENTO e in base alla visibilità:
+//   pubblico/condominio -> ogni condomino approvato del condominio
+//   unita               -> solo se la sua unita_id coincide con quella del documento
+//   privato             -> solo admin
 if (!is_admin()) {
-    $userId = $_SESSION['user']['id'];
-    // recupera condominio dell'utente dalla tabella condomini_users (semplice join)
+    $userId = (int)$_SESSION['user']['id'];
+    $docCondominioId = (int)$documento['condominio_id'];
+    $docUnitaId = (int)($documento['unita_id'] ?? 0);
+    $visibility = $documento['visibility'] ?? 'condominio';
+
     global $pdo;
-    $stmt = $pdo->prepare("SELECT condominio_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL LIMIT 1");
-    $stmt->execute(['uid' => $userId]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$row || (int)$row['condominio_id'] !== (int)$documento['condominio_id']) {
+    $deny = function () {
         http_response_code(403);
         echo 'Non hai i permessi per accedere a questo documento.';
         exit;
+    };
+
+    if ($visibility === 'privato') {
+        $deny();
     }
-    // Visibilità: solo condominio o unità. Qui semplifichiamo e non controlliamo le unità specifiche.
+
+    // Verifica accesso contro il condominio_id del documento specifico
+    $stmt = $pdo->prepare("SELECT unita_id FROM condomini_users WHERE user_id = :uid AND condominio_id = :cid AND approved_at IS NOT NULL");
+    $stmt->execute(['uid' => $userId, 'cid' => $docCondominioId]);
+    $unitaIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    if (!$unitaIds) {
+        $deny();
+    }
+
+    if ($visibility === 'unita') {
+        if (!$docUnitaId || !in_array($docUnitaId, array_map('intval', $unitaIds), true)) {
+            $deny();
+        }
+    }
+    // 'pubblico' e 'condominio': qualunque condomino approvato del condominio
 }
 
 // Costruisce percorso file

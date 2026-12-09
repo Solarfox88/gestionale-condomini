@@ -25,7 +25,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $assemblea = Assemblee::find($id);
         audit_log('update', 'assemblee', $id);
     } elseif ($azione === 'presenza') {
-        Assemblee::salvaPresenza($id, (int)$_POST['persona_id'], !empty($_POST['unita_id']) ? (int)$_POST['unita_id'] : null, isset($_POST['presente']), !empty($_POST['delegato_da']) ? (int)$_POST['delegato_da'] : null, (float)($_POST['millesimi'] ?? 0));
+        $personaId = (int)$_POST['persona_id'];
+        $unitaIdPres = !empty($_POST['unita_id']) ? (int)$_POST['unita_id'] : null;
+        $delegatoDa = !empty($_POST['delegato_da']) ? (int)$_POST['delegato_da'] : null;
+        $mill = (float)($_POST['millesimi'] ?? 0);
+        // Default server-side: se delegato, unita (e millesimi) del delegante;
+        // altrimenti millesimi_proprieta dell'unita selezionata.
+        if ($delegatoDa) {
+            $stmtDU = $pdo->prepare("SELECT up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = :pid AND ui.condominio_id = :cid LIMIT 1");
+            $stmtDU->execute(['pid' => $delegatoDa, 'cid' => (int)$assemblea['condominio_id']]);
+            $du = $stmtDU->fetchColumn();
+            if ($du) { $unitaIdPres = (int)$du; }
+        }
+        if ($mill <= 0 && $unitaIdPres) {
+            $stmtM = $pdo->prepare("SELECT millesimi_proprieta FROM unita_immobiliari WHERE id = :id");
+            $stmtM->execute(['id' => $unitaIdPres]);
+            $mill = (float)$stmtM->fetchColumn();
+        }
+        Assemblee::salvaPresenza($id, $personaId, $unitaIdPres, isset($_POST['presente']), $delegatoDa, $mill);
         $msg = 'Presenza aggiornata.';
     } elseif ($azione === 'elimina') {
         Assemblee::delete($id);
@@ -38,6 +55,21 @@ $presenze = Assemblee::getPresenze($id);
 $totMillesimi = Assemblee::totaleMillesimiPresenti($id);
 $unitaCond = get_unita((int)$assemblea['condominio_id']);
 $persone = get_persone();
+
+// Quorum: totale millesimi di proprieta del condominio
+$stmtTotMill = $pdo->prepare("SELECT COALESCE(SUM(millesimi_proprieta),0) FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active'");
+$stmtTotMill->execute(['cid' => (int)$assemblea['condominio_id']]);
+$totMillCondominio = (float)$stmtTotMill->fetchColumn();
+$quorumPct = $totMillCondominio > 0 ? round($totMillesimi / $totMillCondominio * 100, 2) : 0;
+
+// Mappe JS per prefill millesimi
+$unitaMill = [];
+foreach ($unitaCond as $u) { $unitaMill[(int)$u['id']] = (float)$u['millesimi_proprieta']; }
+$personaUnita = [];
+$stmtPU = $pdo->prepare("SELECT up.persona_id, up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE ui.condominio_id = :cid");
+$stmtPU->execute(['cid' => (int)$assemblea['condominio_id']]);
+foreach ($stmtPU->fetchAll(PDO::FETCH_ASSOC) as $pu) { $personaUnita[(int)$pu['persona_id']] = (int)$pu['unita_id']; }
+
 include __DIR__ . '/../includes/header.php';
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -76,15 +108,17 @@ include __DIR__ . '/../includes/header.php';
 </div>
 <div class="col-md-7">
     <h4>Presenze</h4>
-    <p>Millesimi presenti: <strong><?php echo number_format($totMillesimi,4,',','.'); ?></strong> / 1000</p>
+    <p>Quorum millesimi presenti: <strong><?php echo number_format($totMillesimi,4,',','.'); ?></strong> / 1000
+        &mdash; <strong><?php echo number_format($quorumPct,2,',','.'); ?>%</strong> del totale millesimi di proprieta del condominio (<?php echo number_format($totMillCondominio,4,',','.'); ?>)</p>
 
     <?php if ($presenze): ?>
     <table class="table table-sm table-striped mb-3">
-    <thead><tr><th>Persona</th><th>Presente</th><th>Delegato da</th><th>Millesimi</th></tr></thead>
+    <thead><tr><th>Persona</th><th>Unita</th><th>Presente</th><th>Delegato da</th><th>Millesimi</th></tr></thead>
     <tbody>
     <?php foreach ($presenze as $pr): ?>
     <tr>
-        <td><?php echo h($pr['cognome'].' '.$pr['nome']); ?></td>
+        <td><?php echo h(($pr['ragione_sociale'] ?? '') ?: ($pr['cognome'].' '.$pr['nome'])); ?></td>
+        <td><?php echo $pr['unita_id'] ? h('Sc.'.($pr['scala'] ?? '-').' P.'.($pr['piano'] ?? '-').' Int.'.($pr['interno'] ?? '-')) : '-'; ?></td>
         <td><?php echo $pr['presente'] ? '<span class="badge bg-success">Si</span>' : '<span class="badge bg-secondary">No</span>'; ?></td>
         <td><?php echo $pr['delegante_cognome'] ? h($pr['delegante_cognome'].' '.$pr['delegante_nome']) : '-'; ?></td>
         <td><?php echo number_format((float)$pr['millesimi_presenti'],4,',','.'); ?></td>
@@ -98,19 +132,49 @@ include __DIR__ . '/../includes/header.php';
     <form method="post" class="row g-2">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="presenza">
         <div class="col-md-3"><label class="form-label">Persona*</label>
-        <select name="persona_id" class="form-select" required><option value="">Seleziona...</option>
+        <select name="persona_id" id="pres_persona" class="form-select" required><option value="">Seleziona...</option>
             <?php foreach ($persone as $p): ?><option value="<?php echo (int)$p['id']; ?>"><?php echo h($p['cognome'].' '.$p['nome']); ?></option><?php endforeach; ?>
         </select></div>
         <div class="col-md-3"><label class="form-label">Unita</label>
-        <select name="unita_id" class="form-select"><option value="">-</option>
+        <select name="unita_id" id="pres_unita" class="form-select"><option value="">-</option>
             <?php foreach ($unitaCond as $u): ?><option value="<?php echo (int)$u['id']; ?>"><?php echo h('Sc.'.$u['scala'].' P.'.$u['piano'].' Int.'.$u['interno']); ?></option><?php endforeach; ?>
         </select></div>
-        <div class="col-md-2"><label class="form-label">Millesimi</label><input type="number" step="0.0001" name="millesimi" class="form-control" value="0"></div>
+        <div class="col-md-3"><label class="form-label">Delegato da</label>
+        <select name="delegato_da" id="pres_delegato" class="form-select"><option value="">-</option>
+            <?php foreach ($persone as $p): ?><option value="<?php echo (int)$p['id']; ?>"><?php echo h($p['cognome'].' '.$p['nome']); ?></option><?php endforeach; ?>
+        </select></div>
+        <div class="col-md-2"><label class="form-label">Millesimi</label><input type="number" step="0.0001" name="millesimi" id="pres_millesimi" class="form-control" value="0"></div>
         <div class="col-md-2">
             <div class="form-check mt-4"><input class="form-check-input" type="checkbox" name="presente" id="presente" checked><label class="form-check-label" for="presente">Presente</label></div>
         </div>
         <div class="col-auto align-self-end"><button class="btn btn-primary">Salva</button></div>
     </form>
+    <script>
+    (function(){
+        var unitaMill = <?php echo json_encode($unitaMill); ?>;
+        var personaUnita = <?php echo json_encode($personaUnita); ?>;
+        var selPersona = document.getElementById('pres_persona');
+        var selUnita = document.getElementById('pres_unita');
+        var selDelegato = document.getElementById('pres_delegato');
+        var inpMill = document.getElementById('pres_millesimi');
+        function aggiornaMillesimi() {
+            var uid = selUnita.value;
+            var del = selDelegato.value;
+            if (del && personaUnita[del]) {
+                uid = personaUnita[del];
+                selUnita.value = uid;
+            }
+            inpMill.value = (uid && unitaMill[uid] !== undefined) ? unitaMill[uid] : 0;
+        }
+        selUnita.addEventListener('change', aggiornaMillesimi);
+        selDelegato.addEventListener('change', aggiornaMillesimi);
+        selPersona.addEventListener('change', function() {
+            var uid = personaUnita[this.value];
+            if (uid && !selUnita.value) { selUnita.value = uid; }
+            aggiornaMillesimi();
+        });
+    })();
+    </script>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

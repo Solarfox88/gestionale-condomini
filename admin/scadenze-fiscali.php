@@ -118,7 +118,7 @@ include __DIR__ . '/../includes/header.php';
     <tbody>
     <?php foreach ($scadenze as $s): ?>
     <?php
-        $isScaduta = $s['stato'] === 'aperta' && $s['data_scadenza'] < date('Y-m-d');
+        $isScaduta = $s['stato'] === 'scaduta' || ($s['stato'] === 'aperta' && $s['data_scadenza'] < date('Y-m-d'));
         $rowClass = $isScaduta ? 'table-danger' : ($s['stato'] === 'completata' ? 'table-success' : '');
     ?>
     <tr class="<?php echo $rowClass; ?>">

@@ -16,13 +16,13 @@ global $pdo;
 $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
         c.nome AS condominio_nome, c.id AS condominio_id,
         ui.scala, ui.piano, ui.interno, ui.id AS unita_id,
-        COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id),0) AS pagato,
+        COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0) AS pagato,
         DATEDIFF(CURDATE(), r.scadenza) AS giorni_ritardo
         FROM rate r
         JOIN condomini c ON c.id=r.condominio_id
         JOIN unita_immobiliari ui ON ui.id=r.unita_id
-        WHERE r.stato IN ('scaduta','parziale','da_pagare')
-        AND r.scadenza < CURDATE()";
+        WHERE r.deleted_at IS NULL AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')
+        AND r.scadenza < CURDATE()" . tenant_condomini_filter('c');
 $params = [];
 if ($condFilter) { $sql .= ' AND r.condominio_id=:cid'; $params['cid'] = $condFilter; }
 $sql .= ' ORDER BY r.scadenza ASC';
@@ -63,10 +63,18 @@ include __DIR__ . '/../includes/header.php';
     <div class="col-auto"><a href="stampa-morosi.php?<?php echo $condFilter ? 'condominio_id=' . $condFilter : ''; ?>" class="btn btn-outline-info" target="_blank">Stampa Morosi</a></div>
     <div class="col-auto"><a href="stampa-sollecito.php?<?php echo $condFilter ? 'condominio_id=' . $condFilter : ''; ?>" class="btn btn-outline-warning" target="_blank">Stampa Sollecito</a></div>
     <?php if ($condFilter): ?>
-    <div class="col-auto"><a href="comunicazioni.php?azione_sollecito=massivo&condominio_id=<?php echo $condFilter; ?>" class="btn btn-warning">Sollecito massivo</a></div>
+    <div class="col-auto"><button type="submit" form="formSollecitoMassivo" class="btn btn-warning" onclick="return confirm('Creare un sollecito per i condomini con rate insolute?')">Sollecito massivo</button></div>
     <?php endif; ?>
 </div>
 </form>
+
+<?php if ($condFilter): ?>
+<form id="formSollecitoMassivo" method="post" action="comunicazioni.php" class="d-none">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="azione" value="sollecito_massivo">
+    <input type="hidden" name="condominio_id" value="<?php echo (int)$condFilter; ?>">
+</form>
+<?php endif; ?>
 
 <div class="row mb-3">
 <div class="col-md-3"><div class="card text-bg-danger"><div class="card-body"><h5>&euro; <?php echo format_euro($residuoTot); ?></h5><p>Residuo totale</p></div></div></div>

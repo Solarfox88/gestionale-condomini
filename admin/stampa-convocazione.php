@@ -11,6 +11,7 @@ require_permission('stampe', 'lettura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $assemblea = Assemblee::find($id);
 if (!$assemblea) { echo 'Assemblea non trovata.'; exit; }
+require_condominio_access((int)$assemblea['condominio_id']);
 $cond = get_condominio((int)$assemblea['condominio_id']);
 
 global $pdo;
@@ -35,7 +36,7 @@ include __DIR__ . '/../includes/print-header.php';
 <p>con la presente si comunica che e stata convocata l'assemblea condominiale con il seguente ordine:</p>
 
 <table class="table" style="margin:15px 0;">
-<tr><th style="width:180px;">Prima convocazione</th><td><?php echo date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])); ?></td></tr>
+<tr><th style="width:180px;">Prima convocazione</th><td><?php echo !empty($assemblea['data_prima_convocazione']) ? date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])) : 'N/D'; ?></td></tr>
 <?php if (!empty($assemblea['data_seconda_convocazione'])): ?>
 <tr><th>Seconda convocazione</th><td><?php echo date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])); ?></td></tr>
 <?php endif; ?>

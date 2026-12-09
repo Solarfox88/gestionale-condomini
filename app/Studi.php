@@ -118,6 +118,73 @@ class Studi
         return $row ?: null;
     }
 
+    /**
+     * Tutti gli studi attivi di cui l'utente e membro.
+     */
+    public static function getUserStudi(int $userId): array
+    {
+        global $pdo;
+        $stmt = $pdo->prepare("SELECT s.*, su.ruolo_id, r.slug AS ruolo_slug FROM studio_users su JOIN studi s ON s.id=su.studio_id LEFT JOIN ruoli r ON r.id=su.ruolo_id WHERE su.user_id=:uid AND s.status='active' ORDER BY s.nome");
+        $stmt->execute(['uid' => $userId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Verifica se lo studio puo creare un ulteriore condominio
+     * (numero condomini dello studio < max_condomini del piano).
+     */
+    public static function canCreateCondominio(int $studioId): bool
+    {
+        global $pdo;
+        $studio = self::find($studioId);
+        if (!$studio) return false;
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM condomini WHERE studio_id=:sid");
+        $stmt->execute(['sid' => $studioId]);
+        return (int)$stmt->fetchColumn() < (int)$studio['max_condomini'];
+    }
+
+    /**
+     * Verifica se lo studio puo creare $additional unita immobiliari
+     * (unita totali + $additional <= max_unita del piano).
+     */
+    public static function canCreateUnita(int $studioId, int $additional = 1): bool
+    {
+        $studio = self::find($studioId);
+        if (!$studio) return false;
+        return self::getUnitaCount($studioId) + $additional <= (int)$studio['max_unita'];
+    }
+
+    /**
+     * Bytes occupati su disco dai documenti dei condomini dello studio
+     * (file in storage/documenti collegati via documenti.file_path).
+     */
+    public static function storageUsed(int $studioId): int
+    {
+        global $pdo;
+        $stmt = $pdo->prepare("SELECT d.file_path FROM documenti d JOIN condomini c ON c.id=d.condominio_id WHERE c.studio_id=:sid");
+        $stmt->execute(['sid' => $studioId]);
+        $base = defined('STORAGE_PATH') ? STORAGE_PATH : (__DIR__ . '/../storage');
+        $bytes = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $fp) {
+            if (!$fp) continue;
+            $full = $base . '/documents/' . basename((string)$fp);
+            if (is_file($full)) $bytes += (int)filesize($full);
+        }
+        return $bytes;
+    }
+
+    /**
+     * Verifica se lo studio puo caricare $additionalBytes senza
+     * superare max_storage_mb del piano.
+     */
+    public static function withinStorageLimit(int $studioId, int $additionalBytes): bool
+    {
+        $studio = self::find($studioId);
+        if (!$studio) return false;
+        $maxBytes = (int)$studio['max_storage_mb'] * 1024 * 1024;
+        return self::storageUsed($studioId) + $additionalBytes <= $maxBytes;
+    }
+
     public static function getCondominiCount(int $studioId): int
     {
         global $pdo;

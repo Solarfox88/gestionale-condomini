@@ -52,7 +52,7 @@ include __DIR__ . '/../includes/header.php';
                 <select name="id" class="form-select form-select-sm" required>
                     <option value="">Seleziona assemblea...</option>
                     <?php foreach ($assemblee as $a): ?>
-                    <option value="<?php echo $a['id']; ?>"><?php echo h($a['titolo']); ?> (<?php echo date('d/m/Y', strtotime($a['prima_convocazione'])); ?>)</option>
+                    <option value="<?php echo $a['id']; ?>"><?php echo h($a['titolo']); ?> (<?php echo date('d/m/Y', strtotime($a['data_prima_convocazione'] ?: $a['data_seconda_convocazione'])); ?>)</option>
                     <?php endforeach; ?>
                 </select>
             </div>
@@ -73,7 +73,7 @@ include __DIR__ . '/../includes/header.php';
                 <select name="id" class="form-select form-select-sm" required>
                     <option value="">Seleziona assemblea...</option>
                     <?php foreach ($assemblee as $a): ?>
-                    <option value="<?php echo $a['id']; ?>"><?php echo h($a['titolo']); ?> (<?php echo date('d/m/Y', strtotime($a['prima_convocazione'])); ?>)</option>
+                    <option value="<?php echo $a['id']; ?>"><?php echo h($a['titolo']); ?> (<?php echo date('d/m/Y', strtotime($a['data_prima_convocazione'] ?: $a['data_seconda_convocazione'])); ?>)</option>
                     <?php endforeach; ?>
                 </select>
             </div>

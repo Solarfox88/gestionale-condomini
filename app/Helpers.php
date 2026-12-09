@@ -76,16 +76,75 @@ function categorie_documenti(): array
 
 /**
  * Restituisce lo studio_id corrente dell'utente loggato, o null.
+ * Se l'utente appartiene a piu studi, il contesto attivo e quello in
+ * $_SESSION['studio_id'], selezionabile via GET ?studio_id=N
+ * (validato contro studio_users). Fallback: il primo studio dell'utente.
  */
 function current_studio_id(): ?int
 {
     global $pdo;
+    static $resolved = false;
+    static $cached = null;
+    if ($resolved) return $cached;
+    $resolved = true;
+
     $uid = $_SESSION['user']['id'] ?? null;
-    if (!$uid) return null;
-    $stmt = $pdo->prepare("SELECT studio_id FROM studio_users WHERE user_id=:uid LIMIT 1");
+    if (!$uid) { $cached = null; return null; }
+
+    // Selezione esplicita via GET, validata su studio_users
+    if (isset($_GET['studio_id']) && $_GET['studio_id'] !== '') {
+        $sel = (int)$_GET['studio_id'];
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM studio_users WHERE user_id=:uid AND studio_id=:sid");
+        $stmt->execute(['uid' => (int)$uid, 'sid' => $sel]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            $_SESSION['studio_id'] = $sel;
+        }
+    }
+
+    // Studio selezionato in sessione (se ancora valido per l'utente)
+    if (!empty($_SESSION['studio_id'])) {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM studio_users WHERE user_id=:uid AND studio_id=:sid");
+        $stmt->execute(['uid' => (int)$uid, 'sid' => (int)$_SESSION['studio_id']]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            $cached = (int)$_SESSION['studio_id'];
+            return $cached;
+        }
+        unset($_SESSION['studio_id']);
+    }
+
+    $stmt = $pdo->prepare("SELECT studio_id FROM studio_users WHERE user_id=:uid ORDER BY studio_id LIMIT 1");
     $stmt->execute(['uid' => (int)$uid]);
     $sid = $stmt->fetchColumn();
-    return $sid ? (int)$sid : null;
+    $cached = $sid ? (int)$sid : null;
+    return $cached;
+}
+
+/**
+ * Renderizza una tendina per cambiare lo studio di contesto corrente.
+ * Mostrata solo se l'utente (non super_admin) appartiene a piu di uno studio.
+ */
+function render_studio_switcher(): void
+{
+    $uid = $_SESSION['user']['id'] ?? null;
+    if (!$uid || is_super_admin()) return;
+    require_once __DIR__ . '/Studi.php';
+    $studi = Studi::getUserStudi((int)$uid);
+    if (count($studi) < 2) return;
+    $current = current_studio_id();
+    $params = $_GET;
+    unset($params['studio_id']);
+    echo '<form method="get" class="d-flex align-items-center gap-2 mb-3">';
+    foreach ($params as $k => $v) {
+        if (is_array($v)) continue;
+        echo '<input type="hidden" name="' . h((string)$k) . '" value="' . h((string)$v) . '">';
+    }
+    echo '<label class="form-label mb-0 small text-muted">Studio:</label>';
+    echo '<select name="studio_id" class="form-select form-select-sm w-auto" onchange="this.form.submit()">';
+    foreach ($studi as $s) {
+        $sel = (int)$s['id'] === (int)$current ? ' selected' : '';
+        echo '<option value="' . (int)$s['id'] . '"' . $sel . '>' . h($s['nome']) . '</option>';
+    }
+    echo '</select></form>';
 }
 
 /**

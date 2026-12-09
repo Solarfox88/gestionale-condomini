@@ -20,10 +20,11 @@ $stmtPg = $pdo->prepare("SELECT pg.*, r.descrizione AS rata_desc, r.importo AS r
     JOIN rate r ON r.id = pg.rata_id
     JOIN condomini c ON c.id = r.condominio_id
     JOIN unita_immobiliari ui ON ui.id = r.unita_id
-    WHERE pg.id = :id");
+    WHERE pg.id = :id AND pg.deleted_at IS NULL");
 $stmtPg->execute(['id' => $pagamentoId]);
 $pg = $stmtPg->fetch(PDO::FETCH_ASSOC);
 if (!$pg) { echo 'Pagamento non trovato.'; exit; }
+require_condominio_access((int)$pg['condominio_id']);
 
 $cond = get_condominio((int)$pg['condominio_id']);
 

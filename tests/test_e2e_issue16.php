@@ -2,7 +2,7 @@
 /**
  * Test E2E — EPIC #16: Audit legale, tracciabilità, blocchi e cancellazione logica
  */
-$base = 'http://localhost:8080';
+$base = getenv('E2E_BASE_URL') ?: 'http://localhost:8080';
 $passed = 0; $failed = 0;
 $cookie = '';
 
@@ -42,7 +42,10 @@ function get_csrf(string $body): string {
 }
 
 // Connect to DB
-$pdo = new PDO('mysql:host=127.0.0.1;dbname=condomini_db;charset=utf8mb4', 'db_user', 'db_password');
+$pdo = new PDO(
+    'mysql:host=' . (getenv('E2E_DB_HOST') ?: '127.0.0.1') . ';dbname=' . (getenv('E2E_DB_NAME') ?: 'condomini_db') . ';charset=utf8mb4',
+    getenv('E2E_DB_USER') ?: '',
+    getenv('E2E_DB_PASS') ?: '');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 echo "=== SETUP ===\n";

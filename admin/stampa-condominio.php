@@ -12,6 +12,7 @@ require_permission('stampe', 'lettura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $cond = get_condominio($id);
 if (!$cond) { echo 'Condominio non trovato.'; exit; }
+require_condominio_access($id);
 
 global $pdo;
 
@@ -41,8 +42,8 @@ $saldo = Movimenti::saldoCondominio($id);
 
 // Rate scadute
 Rate::aggiornaScadute();
-$stmtMor = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(r.importo) - SUM(COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id),0)),0) AS residuo
-    FROM rate r WHERE r.condominio_id = :cid AND r.stato IN ('scaduta','parziale') AND r.scadenza < CURDATE()");
+$stmtMor = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(r.importo) - SUM(COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL),0)),0) AS residuo
+    FROM rate r WHERE r.condominio_id = :cid AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale') AND r.scadenza < CURDATE()");
 $stmtMor->execute(['cid' => $id]);
 $morosita = $stmtMor->fetch(PDO::FETCH_ASSOC);
 

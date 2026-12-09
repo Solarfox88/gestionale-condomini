@@ -29,6 +29,9 @@ function ok(bool $cond, string $label): void
     }
 }
 
+// Directory radice del progetto (i test stanno in tests/)
+$root = dirname(__DIR__);
+
 echo "=== Test E2E Issue #25 — Hardening finale multi-tenant ===\n\n";
 
 // ---------- SEZIONE 1: require_permission() su pagine admin ----------
@@ -88,7 +91,7 @@ $adminPages = [
 ];
 
 foreach ($adminPages as $file => $modulo) {
-    $content = file_get_contents(__DIR__ . '/admin/' . $file);
+    $content = file_get_contents($root . '/admin/' . $file);
     $hasPermission = (strpos($content, "require_permission('$modulo'") !== false);
     ok($hasPermission, "admin/$file ha require_permission('$modulo')");
 }
@@ -129,7 +132,7 @@ $postPages = [
 ];
 
 foreach ($postPages as $file => $modulo) {
-    $content = file_get_contents(__DIR__ . '/admin/' . $file);
+    $content = file_get_contents($root . '/admin/' . $file);
     $hasWritePermission = (strpos($content, "require_permission('$modulo', 'scrittura')") !== false);
     ok($hasWritePermission, "admin/$file POST ha require_permission('$modulo','scrittura')");
 }
@@ -153,13 +156,13 @@ $modelsWithTenant = [
 ];
 
 foreach ($modelsWithTenant as $model) {
-    $content = file_get_contents(__DIR__ . '/' . $model);
+    $content = file_get_contents($root . '/' . $model);
     $hasTenant = (strpos($content, 'tenant_condomini_filter') !== false);
     ok($hasTenant, "$model usa tenant_condomini_filter()");
 }
 
 // Persone usa get_tenant_condomini_ids()
-$personContent = file_get_contents(__DIR__ . '/app/Persone.php');
+$personContent = file_get_contents($root . '/app/Persone.php');
 ok(strpos($personContent, 'get_tenant_condomini_ids') !== false, 'app/Persone.php usa get_tenant_condomini_ids()');
 
 // ---------- SEZIONE 4: require_condominio_access() nelle detail ----------
@@ -178,7 +181,7 @@ $detailPages = [
 ];
 
 foreach ($detailPages as $file) {
-    $content = file_get_contents(__DIR__ . '/admin/' . $file);
+    $content = file_get_contents($root . '/admin/' . $file);
     $hasAccess = (strpos($content, 'require_condominio_access') !== false);
     ok($hasAccess, "admin/$file ha require_condominio_access()");
 }
@@ -186,7 +189,7 @@ foreach ($detailPages as $file) {
 // ---------- SEZIONE 5: Menu dinamico con user_can() ----------
 echo "\n--- 5. Menu dinamico con user_can() ---\n";
 
-$headerContent = file_get_contents(__DIR__ . '/includes/header.php');
+$headerContent = file_get_contents($root . '/includes/header.php');
 
 $menuModules = ['condomini', 'unita', 'persone', 'documenti', 'esercizi', 'movimenti',
     'rate', 'pagamenti', 'ticket', 'assemblee', 'report', 'comunicazioni',
@@ -200,7 +203,7 @@ foreach ($menuModules as $mod) {
 // ---------- SEZIONE 6: Seed ruoli e permessi ----------
 echo "\n--- 6. Seed ruoli e permessi ---\n";
 
-$seedContent = file_get_contents(__DIR__ . '/database/seed.sql');
+$seedContent = file_get_contents($root . '/database/seed.sql');
 
 $ruoli = ['super_admin', 'admin_studio', 'collaboratore', 'contabile', 'tecnico', 'fornitore', 'condomino', 'inquilino', 'sola_lettura'];
 foreach ($ruoli as $r) {
@@ -222,7 +225,7 @@ foreach ($ruoloAssignments as $ra) {
 // ---------- SEZIONE 7: Retrocompatibilita single-studio ----------
 echo "\n--- 7. Retrocompatibilita single-studio ---\n";
 
-$helpersContent = file_get_contents(__DIR__ . '/app/Helpers.php');
+$helpersContent = file_get_contents($root . '/app/Helpers.php');
 
 ok(strpos($helpersContent, 'function tenant_condomini_filter') !== false, 'tenant_condomini_filter() definito');
 ok(strpos($helpersContent, "return ''") !== false, 'tenant_condomini_filter() restituisce stringa vuota (no filtro) per super_admin');
@@ -232,7 +235,7 @@ ok(strpos($helpersContent, 'function require_condominio_access') !== false, 'req
 ok(strpos($helpersContent, 'function get_tenant_condomini_ids') !== false, 'get_tenant_condomini_ids() definito');
 
 // Auth retrocompatibilita
-$authContent = file_get_contents(__DIR__ . '/app/Auth.php');
+$authContent = file_get_contents($root . '/app/Auth.php');
 ok(strpos($authContent, "role'] === 'admin') return true") !== false, 'is_admin() retrocompatibile con legacy admin');
 ok(strpos($authContent, 'current_studio_id()') !== false, 'is_admin() supporta utenti con ruolo studio');
 
@@ -242,18 +245,18 @@ ok(strpos($helpersContent, "=== 'admin') return true") !== false, 'user_can() re
 // ---------- SEZIONE 8: Download documenti protetto ----------
 echo "\n--- 8. Download documenti protetto ---\n";
 
-$downloadContent = file_get_contents(__DIR__ . '/documenti_download.php');
+$downloadContent = file_get_contents($root . '/documenti_download.php');
 ok(strpos($downloadContent, 'require_condominio_access') !== false, 'documenti_download.php ha require_condominio_access()');
 
 // ---------- SEZIONE 9: PHP lint tutte le pagine modificate ----------
 echo "\n--- 9. PHP lint ---\n";
 
 $phpFiles = array_merge(
-    glob(__DIR__ . '/admin/*.php'),
-    glob(__DIR__ . '/app/*.php'),
-    glob(__DIR__ . '/includes/*.php'),
-    glob(__DIR__ . '/area-condomino/*.php'),
-    [__DIR__ . '/config/config.php', __DIR__ . '/documenti_download.php', __DIR__ . '/login.php', __DIR__ . '/register.php']
+    glob($root . '/admin/*.php'),
+    glob($root . '/app/*.php'),
+    glob($root . '/includes/*.php'),
+    glob($root . '/area-condomino/*.php'),
+    [$root . '/config/config.php', $root . '/documenti_download.php', $root . '/login.php', $root . '/register.php']
 );
 
 $lintErrors = 0;

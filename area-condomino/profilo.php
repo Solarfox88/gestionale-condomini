@@ -18,8 +18,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Errore aggiornamento.';
         }
     } elseif ($azione === 'password') {
-        if (empty($_POST['new_password']) || strlen($_POST['new_password']) < 6) {
-            $msg = 'La nuova password deve avere almeno 6 caratteri.';
+        if (empty($_POST['new_password']) || strlen($_POST['new_password']) < 8) {
+            $msg = 'La nuova password deve avere almeno 8 caratteri.';
         } elseif ($_POST['new_password'] !== ($_POST['confirm_password'] ?? '')) {
             $msg = 'Le password non coincidono.';
         } else {
@@ -88,8 +88,8 @@ include __DIR__ . '/../includes/header.php';
     <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="password">
         <div class="mb-2"><label class="form-label">Password attuale*</label><input type="password" name="current_password" class="form-control" required></div>
-        <div class="mb-2"><label class="form-label">Nuova password* (min 6 car.)</label><input type="password" name="new_password" class="form-control" required minlength="6"></div>
-        <div class="mb-2"><label class="form-label">Conferma nuova password*</label><input type="password" name="confirm_password" class="form-control" required minlength="6"></div>
+        <div class="mb-2"><label class="form-label">Nuova password* (min 8 car.)</label><input type="password" name="new_password" class="form-control" required minlength="8"></div>
+        <div class="mb-2"><label class="form-label">Conferma nuova password*</label><input type="password" name="confirm_password" class="form-control" required minlength="8"></div>
         <button class="btn btn-warning">Cambia password</button>
     </form>
     </div>

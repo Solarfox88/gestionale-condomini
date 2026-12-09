@@ -13,7 +13,7 @@ class RitenuteFiscali
                 JOIN condomini c ON c.id = r.condominio_id
                 JOIN esercizi e ON e.id = r.esercizio_id
                 JOIN persone p ON p.id = r.fornitore_id
-                WHERE 1=1' . $tf;
+                WHERE r.deleted_at IS NULL' . $tf;
         $params = [];
         if (!empty($filters['condominio_id'])) {
             $sql .= ' AND r.condominio_id = :cid';
@@ -44,6 +44,7 @@ class RitenuteFiscali
     public static function find(int $id): ?array
     {
         global $pdo;
+        $tf = tenant_condomini_filter();
         $stmt = $pdo->prepare('SELECT r.*, c.nome AS condominio_nome, e.nome AS esercizio_nome,
             p.cognome AS fornitore_cognome, p.nome AS fornitore_nome, p.ragione_sociale,
             p.codice_fiscale AS fornitore_cf, p.partita_iva AS fornitore_piva
@@ -51,7 +52,7 @@ class RitenuteFiscali
             JOIN condomini c ON c.id = r.condominio_id
             JOIN esercizi e ON e.id = r.esercizio_id
             JOIN persone p ON p.id = r.fornitore_id
-            WHERE r.id = :id');
+            WHERE r.id = :id AND r.deleted_at IS NULL' . $tf);
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -122,16 +123,22 @@ class RitenuteFiscali
     public static function delete(int $id): bool
     {
         global $pdo;
-        $stmt = $pdo->prepare('DELETE FROM ritenute WHERE id = :id');
+        $stmt = $pdo->prepare('UPDATE ritenute SET deleted_at = NOW() WHERE id = :id AND deleted_at IS NULL');
         return $stmt->execute(['id' => $id]);
     }
 
+    /**
+     * Ritenute di un fornitore per anno fiscale (principio di cassa:
+     * aggrega su data_pagamento_fattura). Esclude ritenute 'esclusa' e soft-deleted.
+     */
     public static function perFornitoreAnno(int $fornitoreId, int $anno, ?int $condominioId = null): array
     {
         global $pdo;
-        $sql = 'SELECT r.*, c.nome AS condominio_nome FROM ritenute r
+        $tf = tenant_condomini_filter();
+        $sql = "SELECT r.*, c.nome AS condominio_nome FROM ritenute r
             JOIN condomini c ON c.id = r.condominio_id
-            WHERE r.fornitore_id = :fid AND YEAR(r.data_fattura) = :anno';
+            WHERE r.fornitore_id = :fid AND YEAR(r.data_pagamento_fattura) = :anno
+            AND r.stato <> 'esclusa' AND r.deleted_at IS NULL" . $tf;
         $params = ['fid' => $fornitoreId, 'anno' => $anno];
         if ($condominioId) {
             $sql .= ' AND r.condominio_id = :cid';
@@ -152,7 +159,7 @@ class RitenuteFiscali
             JOIN condomini c ON c.id = r.condominio_id
             JOIN persone p ON p.id = r.fornitore_id
             WHERE YEAR(r.data_pagamento_fattura) = :anno AND MONTH(r.data_pagamento_fattura) = :mese
-            AND r.stato = 'da_versare'" . $tf;
+            AND r.stato = 'da_versare' AND r.deleted_at IS NULL" . $tf;
         $params = ['anno' => $anno, 'mese' => $mese];
         if ($condominioId) {
             $sql .= ' AND r.condominio_id = :cid';
@@ -177,7 +184,7 @@ class RitenuteFiscali
             COALESCE(SUM(CASE WHEN r.stato='versata' THEN r.importo_ritenuta ELSE 0 END), 0) AS versate
             FROM ritenute r
             JOIN condomini c ON c.id = r.condominio_id
-            WHERE YEAR(r.data_fattura) = :anno" . $tf;
+            WHERE YEAR(r.data_fattura) = :anno AND r.deleted_at IS NULL" . $tf;
         $params = ['anno' => $anno];
         if ($condominioId) {
             $sql .= ' AND r.condominio_id = :cid';
@@ -186,5 +193,25 @@ class RitenuteFiscali
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Movimenti di tipo 'uscita' associati a un fornitore (persona),
+     * per collegare una ritenuta al movimento contabile.
+     * Restituisce tutti i record del tenant: il filtro per
+     * condominio/esercizio/fornitore avviene lato client.
+     */
+    public static function movimentiUscita(): array
+    {
+        global $pdo;
+        $tf = tenant_condomini_filter();
+        $stmt = $pdo->query("SELECT m.id, m.condominio_id, m.esercizio_id, m.persona_id,
+                m.data_movimento, m.importo, m.descrizione
+            FROM movimenti m
+            JOIN condomini c ON c.id = m.condominio_id
+            WHERE m.tipo = 'uscita' AND m.deleted_at IS NULL
+            AND m.persona_id IS NOT NULL" . $tf . "
+            ORDER BY m.data_movimento DESC, m.id DESC");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 }

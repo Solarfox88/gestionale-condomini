@@ -3,9 +3,20 @@ require_once __DIR__ . '/../config/config.php';
 
 class ScadenzeFiscali
 {
+    /**
+     * Persiste lazy lo stato 'scaduta' sulle scadenze aperte e gia' scadute
+     * (stesso meccanismo usato per lo stato 'scaduta' delle rate).
+     */
+    public static function aggiornaScadute(): void
+    {
+        global $pdo;
+        $pdo->exec("UPDATE scadenze_fiscali SET stato='scaduta', updated_at=NOW() WHERE stato='aperta' AND data_scadenza < CURDATE()");
+    }
+
     public static function all(array $filters = []): array
     {
         global $pdo;
+        self::aggiornaScadute();
         $tf = tenant_condomini_filter();
         $sql = 'SELECT s.*, c.nome AS condominio_nome
             FROM scadenze_fiscali s
@@ -37,7 +48,8 @@ class ScadenzeFiscali
     public static function find(int $id): ?array
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT s.*, c.nome AS condominio_nome FROM scadenze_fiscali s LEFT JOIN condomini c ON c.id = s.condominio_id WHERE s.id = :id');
+        $tf = tenant_condomini_filter();
+        $stmt = $pdo->prepare('SELECT s.*, c.nome AS condominio_nome FROM scadenze_fiscali s LEFT JOIN condomini c ON c.id = s.condominio_id WHERE s.id = :id' . $tf);
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -88,6 +100,7 @@ class ScadenzeFiscali
     public static function prossime(int $limit = 10): array
     {
         global $pdo;
+        self::aggiornaScadute();
         $tf = tenant_condomini_filter();
         $stmt = $pdo->query("SELECT s.*, c.nome AS condominio_nome
             FROM scadenze_fiscali s
@@ -100,11 +113,12 @@ class ScadenzeFiscali
     public static function scadute(): array
     {
         global $pdo;
+        self::aggiornaScadute();
         $tf = tenant_condomini_filter();
         $stmt = $pdo->query("SELECT s.*, c.nome AS condominio_nome
             FROM scadenze_fiscali s
             LEFT JOIN condomini c ON c.id = s.condominio_id
-            WHERE s.stato = 'aperta' AND s.data_scadenza < CURDATE()" . $tf . "
+            WHERE s.stato = 'scaduta'" . $tf . "
             ORDER BY s.data_scadenza ASC");
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

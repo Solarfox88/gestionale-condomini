@@ -9,6 +9,7 @@ require_permission('stampe', 'lettura');
 
 $condId = isset($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
 $categoria = isset($_GET['categoria']) ? trim($_GET['categoria']) : '';
+if ($condId) { require_condominio_access($condId); }
 
 global $pdo;
 $sql = "SELECT d.*, c.nome AS cond_nome, u.name AS user_nome
@@ -50,7 +51,7 @@ include __DIR__ . '/../includes/print-header.php';
     <?php if (!$condId): ?><td><?php echo h($d['cond_nome'] ?? '-'); ?></td><?php endif; ?>
     <td><?php echo h($d['titolo']); ?></td>
     <td><?php echo h(ucfirst($d['categoria'] ?? '-')); ?></td>
-    <td><?php echo h(ucfirst($d['visibilita'] ?? '-')); ?></td>
+    <td><?php echo h(ucfirst($d['visibility'] ?? '-')); ?></td>
     <td><?php echo date('d/m/Y', strtotime($d['created_at'])); ?></td>
     <td><?php echo h($d['user_nome'] ?? '-'); ?></td>
 </tr>

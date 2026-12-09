@@ -62,7 +62,7 @@ class Esercizi
     public static function riepilogo(int $id): array
     {
         global $pdo;
-        $stmt = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN tipo='entrata' THEN importo ELSE 0 END),0) AS entrate, COALESCE(SUM(CASE WHEN tipo='uscita' THEN importo ELSE 0 END),0) AS uscite FROM movimenti WHERE esercizio_id=:id");
+        $stmt = $pdo->prepare("SELECT COALESCE(SUM(CASE WHEN tipo='entrata' THEN importo ELSE 0 END),0) AS entrate, COALESCE(SUM(CASE WHEN tipo='uscita' THEN importo ELSE 0 END),0) AS uscite FROM movimenti WHERE esercizio_id=:id AND deleted_at IS NULL");
         $stmt->execute(['id' => $id]);
         return $stmt->fetch(PDO::FETCH_ASSOC);
     }
@@ -95,11 +95,11 @@ class Esercizi
         global $pdo;
         $riepilogo = self::riepilogo($id);
 
-        $stmt = $pdo->prepare("SELECT COALESCE(SUM(importo),0) AS totale_rate FROM rate WHERE esercizio_id=:id");
+        $stmt = $pdo->prepare("SELECT COALESCE(SUM(importo),0) AS totale_rate FROM rate WHERE esercizio_id=:id AND deleted_at IS NULL");
         $stmt->execute(['id' => $id]);
         $totaleRate = (float)$stmt->fetchColumn();
 
-        $stmt = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0) AS totale_incassato FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.esercizio_id=:id");
+        $stmt = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0) AS totale_incassato FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.esercizio_id=:id AND r.deleted_at IS NULL AND pg.deleted_at IS NULL");
         $stmt->execute(['id' => $id]);
         $totaleIncassato = (float)$stmt->fetchColumn();
 
@@ -108,6 +108,14 @@ class Esercizi
         $saldo = $entrate - $uscite;
         $residuo = $totaleRate - $totaleIncassato;
 
+        // Coerenza contabile (tolleranza 1 centesimo per gli arrotondamenti):
+        // 1) l'incassato registrato analiticamente sulle rate non puo superare
+        //    le entrate registrate in prima nota (altrimenti manca il movimento
+        //    di entrata corrispondente);
+        // 2) non si puo incassare piu di quanto emesso (residuo >= 0).
+        // Se una delle due condizioni fallisce i dati sono incoerenti.
+        $coerente = ($totaleIncassato <= $entrate + 0.01) && ($residuo >= -0.01);
+
         return [
             'entrate' => $entrate,
             'uscite' => $uscite,
@@ -115,7 +123,7 @@ class Esercizi
             'totale_rate' => $totaleRate,
             'totale_incassato' => $totaleIncassato,
             'residuo' => $residuo,
-            'coerente' => abs($saldo) < 0.01 || true,
+            'coerente' => $coerente,
         ];
     }
 
@@ -146,20 +154,32 @@ class Esercizi
         $results = [];
         $insert = $pdo->prepare("INSERT INTO conguagli (esercizio_id,condominio_id,unita_id,importo_previsto,importo_consuntivo,importo_conguaglio) VALUES (:eid,:cid,:uid,:prev,:cons,:cong)");
 
+        // Somma delle rate emesse (non archiviate) per unita nell'esercizio:
+        // rappresenta quanto gia addebitato a titolo di preventivo.
+        $stmtAddebitato = $pdo->prepare("SELECT COALESCE(SUM(importo),0) FROM rate WHERE esercizio_id=:eid AND unita_id=:uid AND deleted_at IS NULL");
+        // Somma dei pagamenti effettivi per unita nell'esercizio (informativo).
+        $stmtPag = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0) FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.esercizio_id=:eid AND r.unita_id=:uid AND r.deleted_at IS NULL AND pg.deleted_at IS NULL");
+
         foreach ($unita as $u) {
+            // Quota spettante a consuntivo: uscite reali ripartite per millesimi.
             $quota = $totaleUscite * ((float)$u['millesimi_proprieta'] / $totMillesimi);
 
-            $stmtPag = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0) FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.esercizio_id=:eid AND r.unita_id=:uid");
+            $stmtAddebitato->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
+            $addebitato = (float)$stmtAddebitato->fetchColumn();
+
             $stmtPag->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
             $pagato = (float)$stmtPag->fetchColumn();
 
-            $conguaglio = round($quota - $pagato, 2);
+            // Conguaglio = quota consuntivo - quanto gia addebitato a preventivo:
+            // positivo = l'unita deve ancora versare; negativo = credito.
+            // Eventuali rate non pagate restano dovute a parte.
+            $conguaglio = round($quota - $addebitato, 2);
 
             $insert->execute([
                 'eid' => $esercizioId,
                 'cid' => $condId,
                 'uid' => $u['id'],
-                'prev' => round($quota, 2),
+                'prev' => round($addebitato, 2),
                 'cons' => round($quota, 2),
                 'cong' => $conguaglio,
             ]);
@@ -167,6 +187,7 @@ class Esercizi
             $results[] = [
                 'unita_id' => $u['id'],
                 'quota_spettante' => round($quota, 2),
+                'addebitato' => round($addebitato, 2),
                 'pagato' => $pagato,
                 'conguaglio' => $conguaglio,
             ];
@@ -180,6 +201,9 @@ class Esercizi
     public static function generaRateConguaglio(int $esercizioId, string $scadenza): int
     {
         global $pdo;
+        // Blocco: non si possono emettere rate su un esercizio chiuso.
+        if (self::isChiuso($esercizioId)) return 0;
+
         $stmt = $pdo->prepare("SELECT cg.*, u.scala, u.piano, u.interno FROM conguagli cg JOIN unita_immobiliari u ON u.id=cg.unita_id WHERE cg.esercizio_id=:eid AND cg.importo_conguaglio > 0 AND cg.rata_id IS NULL");
         $stmt->execute(['eid' => $esercizioId]);
         $conguagli = $stmt->fetchAll(PDO::FETCH_ASSOC);
