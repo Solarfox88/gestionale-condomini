@@ -58,6 +58,7 @@ include __DIR__ . '/../includes/header.php';
 </table>
 </div>
 <div class="col-md-4">
+<?php if (user_can('esercizi', 'scrittura')): ?>
 <h4>Nuovo esercizio</h4>
 <form method="post">
     <?php echo csrf_field(); ?>
@@ -79,6 +80,7 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <button class="btn btn-primary">Crea</button>
 </form>
+<?php endif; ?>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

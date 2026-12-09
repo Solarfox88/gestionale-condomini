@@ -10,35 +10,11 @@ require_permission('persone', 'lettura');
 
 global $pdo;
 
-/**
- * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
- * se e' collegata (unita_persone) a unita di condomini dello studio,
- * e' fornitore di ritenute dello studio, oppure non e' collegata ad
- * alcun condominio (orfana). super_admin/single-studio -> sempre true.
- */
-function persona_accessible(int $personaId): bool
-{
-    if (is_super_admin()) return true;
-    $ids = get_tenant_condomini_ids();
-    if ($ids === null) return true;
-    if (!$ids) return false;
-    global $pdo;
-    $in = implode(',', array_map('intval', $ids));
-    $pid = (int)$personaId;
-    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
-    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
-    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
-    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
-    return $anyLink === 0 && $anyRit === 0;
-}
-
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $persona = get_persona($id);
 if (!$persona) { echo 'Persona non trovata.'; exit; }
 if (!persona_accessible($id)) {
-    header('HTTP/1.1 403 Forbidden');
-    echo 'Accesso negato a questa persona.';
-    exit;
+    http_error_page(403, 'Accesso negato a questa persona.');
 }
 
 $msg = '';
@@ -83,8 +59,8 @@ include __DIR__ . '/../includes/header.php';
 <form method="post">
     <?php echo csrf_field(); ?>
     <input type="hidden" name="azione" value="aggiorna">
-    <div class="mb-2"><label class="form-label">Nome*</label><input name="nome" class="form-control" value="<?php echo h($persona['nome']); ?>" required></div>
-    <div class="mb-2"><label class="form-label">Cognome*</label><input name="cognome" class="form-control" value="<?php echo h($persona['cognome']); ?>" required></div>
+    <div class="mb-2"><label class="form-label" for="pd_nome">Nome*</label><input name="nome" id="pd_nome" class="form-control" value="<?php echo h($persona['nome']); ?>" required></div>
+    <div class="mb-2"><label class="form-label" for="pd_cognome">Cognome*</label><input name="cognome" id="pd_cognome" class="form-control" value="<?php echo h($persona['cognome']); ?>" required></div>
     <div class="mb-2"><label class="form-label">Tipo</label>
         <select name="tipo" class="form-select">
             <?php foreach (['persona','azienda','fornitore'] as $t): ?>

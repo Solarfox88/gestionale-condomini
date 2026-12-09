@@ -43,8 +43,8 @@ class Comunicazioni
                                VALUES (:cid, :oggetto, :corpo, :tipo, :dest_tipo, :dest_filtro, :stato, :tid, :aid, :uid)');
         $stmt->execute([
             'cid' => (int)$data['condominio_id'],
-            'oggetto' => trim($data['oggetto']),
-            'corpo' => trim($data['corpo']),
+            'oggetto' => trim($data['oggetto'] ?? ''),
+            'corpo' => trim($data['corpo'] ?? ''),
             'tipo' => $data['tipo'] ?? 'comunicazione',
             'dest_tipo' => $data['destinatari_tipo'] ?? 'tutti',
             'dest_filtro' => !empty($data['destinatari_filtro']) ? trim($data['destinatari_filtro']) : null,
@@ -70,8 +70,8 @@ class Comunicazioni
                                WHERE id=:id AND stato="bozza"');
         return $stmt->execute([
             'id' => $id,
-            'oggetto' => trim($data['oggetto']),
-            'corpo' => trim($data['corpo']),
+            'oggetto' => trim($data['oggetto'] ?? ''),
+            'corpo' => trim($data['corpo'] ?? ''),
             'tipo' => $data['tipo'] ?? 'comunicazione',
             'dest_tipo' => $data['destinatari_tipo'] ?? 'tutti',
             'dest_filtro' => !empty($data['destinatari_filtro']) ? trim($data['destinatari_filtro']) : null,
@@ -164,18 +164,29 @@ class Comunicazioni
         $stmt->execute($params);
         $persone = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $count = 0;
-        $ins = $pdo->prepare('INSERT INTO comunicazioni_destinatari (comunicazione_id, persona_id, email, nome, stato) VALUES (:cid, :pid, :email, :nome, "pending")');
-        foreach ($persone as $p) {
-            $ins->execute([
-                'cid' => $comId,
-                'pid' => $p['id'],
-                'email' => $p['email'] ?? '',
-                'nome' => trim(($p['cognome'] ?? '') . ' ' . ($p['nome'] ?? '')),
-            ]);
-            $count++;
+        // Transazione: DELETE + INSERT dei destinatari devono essere atomiche
+        // (un fallimento a meta' lascerebbe una lista parziale)
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('DELETE FROM comunicazioni_destinatari WHERE comunicazione_id=:cid')->execute(['cid' => $comId]);
+            $count = 0;
+            $ins = $pdo->prepare('INSERT INTO comunicazioni_destinatari (comunicazione_id, persona_id, email, nome, stato) VALUES (:cid, :pid, :email, :nome, "pending")');
+            foreach ($persone as $p) {
+                $ins->execute([
+                    'cid' => $comId,
+                    'pid' => $p['id'],
+                    'email' => $p['email'] ?? '',
+                    'nome' => trim(($p['cognome'] ?? '') . ' ' . ($p['nome'] ?? '')),
+                ]);
+                $count++;
+            }
+            $pdo->commit();
+            return $count;
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            error_log('Comunicazioni::calcolaDestinatari fallita: ' . $e->getMessage());
+            return 0;
         }
-        return $count;
     }
 
     public static function invia(int $comId): array
@@ -186,8 +197,20 @@ class Comunicazioni
         $com = self::find($comId);
         if (!$com) return ['ok' => 0, 'errori' => 0, 'msg' => 'Comunicazione non trovata'];
 
+        // Claim atomico: solo una richiesta puo' marcare la bozza come
+        // 'inviata'; un secondo invio concorrente (doppio submit, retry)
+        // trova rowCount=0 e viene rifiutato.
+        $claim = $pdo->prepare('UPDATE comunicazioni SET stato="inviata", updated_at=NOW() WHERE id=:id AND stato="bozza"');
+        $claim->execute(['id' => $comId]);
+        if ($claim->rowCount() === 0) {
+            return ['ok' => 0, 'errori' => 0, 'msg' => 'Invio rifiutato: la comunicazione non e\' in stato bozza (gia\' inviata o archiviata).'];
+        }
+
         $destinatari = self::getDestinatari($comId);
-        if (empty($destinatari)) return ['ok' => 0, 'errori' => 0, 'msg' => 'Nessun destinatario'];
+        if (empty($destinatari)) {
+            $pdo->prepare('UPDATE comunicazioni SET stato="bozza", updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
+            return ['ok' => 0, 'errori' => 0, 'msg' => 'Nessun destinatario'];
+        }
 
         // Assemblea collegata (opzionale) per le variabili convocazione/verbale
         $assemblea = null;
@@ -197,38 +220,62 @@ class Comunicazioni
             $assemblea = $st->fetch(PDO::FETCH_ASSOC) ?: null;
         }
 
+        // Le variabili di morosita' richiedono una query per destinatario:
+        // le si calcola solo se oggetto/corpo le usano davvero (evita N+1)
+        $usaRate = strpos($com['oggetto'], '{dettaglio_rate}') !== false
+            || strpos($com['corpo'], '{dettaglio_rate}') !== false
+            || strpos($com['oggetto'], '{totale_dovuto}') !== false
+            || strpos($com['corpo'], '{totale_dovuto}') !== false;
+
+        // Statement preparati una sola volta fuori dal loop
+        $updInviato = $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="inviato", inviato_at=NOW() WHERE id=:id');
+        $updErrore  = $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="errore", errore=:err WHERE id=:id');
+
         $ok = 0; $errori = 0;
         foreach ($destinatari as $d) {
             if (empty($d['email'])) {
-                $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="errore", errore="Email mancante" WHERE id=:id')->execute(['id' => $d['id']]);
+                $updErrore->execute(['id' => $d['id'], 'err' => 'Email mancante']);
                 EmailService::log($comId, $d['email'] ?? '', $com['oggetto'], 'errore', 'Email mancante');
                 $errori++;
                 continue;
             }
 
-            $map = self::mappaVariabili($com, $d, $assemblea);
+            $map = self::mappaVariabili($com, $d, $assemblea, $usaRate);
             $oggetto = strtr($com['oggetto'], $map);
             $map['{oggetto}'] = $oggetto;
             $corpo = strtr($com['corpo'], $map);
+
+            // Placeholder residui non risolti: non inviare email con variabili
+            // letterali ({xxx}) nel testo; marca il destinatario in errore.
+            if (preg_match_all('/\{[a-z_]+\}/', $oggetto . "\n" . $corpo, $residui) && !empty($residui[0])) {
+                $errResidui = 'Variabile non risolta: ' . implode(', ', array_unique($residui[0]));
+                $updErrore->execute(['id' => $d['id'], 'err' => $errResidui]);
+                EmailService::log($comId, $d['email'], $oggetto, 'errore', $errResidui);
+                error_log("Comunicazioni::invia #$comId - $errResidui");
+                $errori++;
+                continue;
+            }
+
             $result = EmailService::send($d['email'], $oggetto, $corpo);
 
             if ($result === true) {
-                $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="inviato", inviato_at=NOW() WHERE id=:id')->execute(['id' => $d['id']]);
+                $updInviato->execute(['id' => $d['id']]);
                 EmailService::log($comId, $d['email'], $oggetto, 'inviato');
                 $ok++;
             } else {
-                $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="errore", errore=:err WHERE id=:id')->execute(['id' => $d['id'], 'err' => $result]);
+                $updErrore->execute(['id' => $d['id'], 'err' => $result]);
                 EmailService::log($comId, $d['email'], $oggetto, 'errore', $result);
                 $errori++;
             }
         }
 
         // Stato 'inviata' solo se almeno un invio e' riuscito; con zero
-        // successi la comunicazione resta 'bozza' (l'ENUM non prevede 'errore').
+        // successi la comunicazione torna 'bozza' (l'ENUM non prevede 'errore').
         if ($ok > 0) {
             $pdo->prepare('UPDATE comunicazioni SET stato="inviata", inviata_at=NOW(), updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
             return ['ok' => $ok, 'errori' => $errori, 'msg' => "$ok inviati, $errori errori"];
         }
+        $pdo->prepare('UPDATE comunicazioni SET stato="bozza", updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
         return ['ok' => 0, 'errori' => $errori, 'msg' => "Nessun invio riuscito ($errori errori): la comunicazione resta in bozza."];
     }
 
@@ -268,10 +315,10 @@ class Comunicazioni
      * Le variabili senza dato vengono sostituite con '-' o stringa vuota,
      * mai lasciate letterali nel messaggio inviato.
      */
-    private static function mappaVariabili(array $com, array $dest, ?array $assemblea): array
+    private static function mappaVariabili(array $com, array $dest, ?array $assemblea, bool $usaRate = true): array
     {
         $personaId = !empty($dest['persona_id']) ? (int)$dest['persona_id'] : 0;
-        $rate = $personaId ? self::rateScopertePersona($personaId, (int)$com['condominio_id']) : [];
+        $rate = ($usaRate && $personaId) ? self::rateScopertePersona($personaId, (int)$com['condominio_id']) : [];
 
         $totale = 0.0;
         $righe = [];
@@ -347,9 +394,9 @@ class Comunicazioni
         global $pdo;
         $stmt = $pdo->prepare('INSERT INTO template_comunicazioni (nome, oggetto, corpo, tipo) VALUES (:nome, :oggetto, :corpo, :tipo)');
         $stmt->execute([
-            'nome' => trim($data['nome']),
+            'nome' => trim($data['nome'] ?? ''),
             'oggetto' => trim($data['oggetto'] ?? ''),
-            'corpo' => trim($data['corpo']),
+            'corpo' => trim($data['corpo'] ?? ''),
             'tipo' => $data['tipo'] ?? 'generico',
         ]);
         return (int)$pdo->lastInsertId();
@@ -361,9 +408,9 @@ class Comunicazioni
         $stmt = $pdo->prepare('UPDATE template_comunicazioni SET nome=:nome, oggetto=:oggetto, corpo=:corpo, tipo=:tipo, updated_at=NOW() WHERE id=:id');
         return $stmt->execute([
             'id' => $id,
-            'nome' => trim($data['nome']),
+            'nome' => trim($data['nome'] ?? ''),
             'oggetto' => trim($data['oggetto'] ?? ''),
-            'corpo' => trim($data['corpo']),
+            'corpo' => trim($data['corpo'] ?? ''),
             'tipo' => $data['tipo'] ?? 'generico',
         ]);
     }

@@ -67,7 +67,7 @@ include __DIR__ . '/../includes/header.php';
             <?php if ($com['inviata_at']): ?><tr><th>Inviata il</th><td><?php echo date('d/m/Y H:i', strtotime($com['inviata_at'])); ?></td></tr><?php endif; ?>
         </table>
 
-        <?php if ($com['stato'] === 'bozza'): ?>
+        <?php if ($com['stato'] === 'bozza' && user_can('comunicazioni', 'scrittura')): ?>
         <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="aggiorna">
         <div class="mb-3">
@@ -137,7 +137,7 @@ include __DIR__ . '/../includes/header.php';
     <div class="card mb-3">
     <div class="card-header">Azioni</div>
     <div class="card-body">
-        <?php if ($com['stato'] === 'bozza'): ?>
+        <?php if ($com['stato'] === 'bozza' && user_can('comunicazioni', 'scrittura')): ?>
         <form method="post" class="mb-2">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="calcola_destinatari">
             <button class="btn btn-outline-primary w-100">Calcola destinatari</button>
@@ -149,7 +149,7 @@ include __DIR__ . '/../includes/header.php';
         </form>
         <?php endif; ?>
         <?php endif; ?>
-        <?php if ($com['stato'] === 'inviata'): ?>
+        <?php if ($com['stato'] === 'inviata' && user_can('comunicazioni', 'scrittura')): ?>
         <form method="post" class="mb-2">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="archivia">
             <button class="btn btn-outline-secondary w-100">Archivia</button>

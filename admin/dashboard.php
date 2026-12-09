@@ -17,19 +17,35 @@ require_admin();
 
 Rate::aggiornaScadute();
 
-$condomini = get_condomini();
-$numCondomini = count($condomini);
-$unita = get_unita();
-$numUnita = count($unita);
-$persone = get_persone();
-$numPersone = count($persone);
-
 global $pdo;
 // Filtro tenant: tutte le KPI aggregano solo i condomini dello studio corrente
 $tf = tenant_condomini_filter('c');
+
+// Conteggi via COUNT(*) SQL dedicati (no fetch completo delle tabelle).
+$numCondomini = (int)$pdo->query("SELECT COUNT(*) FROM condomini c WHERE 1=1" . $tf)->fetchColumn();
+$numUnita = (int)$pdo->query("SELECT COUNT(*) FROM unita_immobiliari u JOIN condomini c ON c.id=u.condominio_id WHERE u.deleted_at IS NULL" . $tf)->fetchColumn();
+$tenantIds = get_tenant_condomini_ids();
+if ($tenantIds === null) {
+    $numPersone = (int)$pdo->query("SELECT COUNT(*) FROM persone WHERE deleted_at IS NULL")->fetchColumn();
+} elseif (count($tenantIds) === 0) {
+    $numPersone = 0;
+} else {
+    $in = implode(',', array_map('intval', $tenantIds));
+    $numPersone = (int)$pdo->query("SELECT COUNT(DISTINCT p.id) FROM persone p
+        JOIN unita_persone up ON up.persona_id = p.id
+        JOIN unita_immobiliari u ON u.id = up.unita_id
+        WHERE u.condominio_id IN ($in) AND p.deleted_at IS NULL")->fetchColumn();
+}
+
 $ticketAperti = $pdo->query("SELECT COUNT(*) FROM ticket t JOIN condomini c ON c.id=t.condominio_id WHERE t.stato NOT IN ('chiuso','risolto','respinto')" . $tf)->fetchColumn();
 $rateScadenza = $pdo->query("SELECT COUNT(*) FROM rate r JOIN condomini c ON c.id=r.condominio_id WHERE r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale') AND r.scadenza <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)" . $tf)->fetchColumn();
-$morositaTot = $pdo->query("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0)),0) FROM rate r JOIN condomini c ON c.id=r.condominio_id WHERE r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')" . $tf)->fetchColumn();
+// Morosita: stessi filtri della pagina Morosita — rate scadute (scadenza <
+// oggi), non pagate, con residuo > 0, non eliminate.
+$morositaTot = $pdo->query("SELECT COALESCE(SUM(residuo),0) FROM (
+    SELECT r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0) AS residuo
+    FROM rate r JOIN condomini c ON c.id=r.condominio_id
+    WHERE r.deleted_at IS NULL AND r.stato <> 'pagata' AND r.scadenza < CURDATE()" . $tf . "
+    ) mor WHERE residuo > 0")->fetchColumn();
 $saldoMov = $pdo->query("SELECT COALESCE(SUM(CASE WHEN m.tipo='entrata' THEN m.importo ELSE -m.importo END),0) FROM movimenti m JOIN condomini c ON c.id=m.condominio_id WHERE m.deleted_at IS NULL" . $tf)->fetchColumn();
 
 $documentiRecenti = $pdo->query("SELECT d.titolo, d.created_at, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON c.id=d.condominio_id WHERE d.deleted_at IS NULL" . $tf . " ORDER BY d.created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
@@ -55,28 +71,28 @@ include __DIR__ . '/../includes/header.php';
         <div class="card text-bg-primary"><div class="card-body">
             <h5 class="card-title"><?php echo $numCondomini; ?></h5>
             <p class="card-text">Condomini</p>
-            <a href="condomini.php" class="btn btn-sm btn-light">Gestisci</a>
+            <?php if (user_can('condomini', 'lettura')): ?><a href="condomini.php" class="btn btn-sm btn-light">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card text-bg-info"><div class="card-body">
             <h5 class="card-title"><?php echo $numUnita; ?></h5>
             <p class="card-text">Unita immobiliari</p>
-            <a href="unita.php" class="btn btn-sm btn-light">Gestisci</a>
+            <?php if (user_can('unita', 'lettura')): ?><a href="unita.php" class="btn btn-sm btn-light">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card text-bg-success"><div class="card-body">
             <h5 class="card-title"><?php echo $numPersone; ?></h5>
             <p class="card-text">Persone</p>
-            <a href="persone.php" class="btn btn-sm btn-light">Gestisci</a>
+            <?php if (user_can('persone', 'lettura')): ?><a href="persone.php" class="btn btn-sm btn-light">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card text-bg-warning"><div class="card-body">
             <h5 class="card-title"><?php echo (int)$ticketAperti; ?></h5>
             <p class="card-text">Ticket aperti</p>
-            <a href="ticket.php" class="btn btn-sm btn-light">Gestisci</a>
+            <?php if (user_can('ticket', 'lettura')): ?><a href="ticket.php" class="btn btn-sm btn-light">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
 </div>
@@ -86,28 +102,28 @@ include __DIR__ . '/../includes/header.php';
         <div class="card text-bg-danger"><div class="card-body">
             <h5 class="card-title"><?php echo (int)$rateScadenza; ?></h5>
             <p class="card-text">Rate in scadenza (30gg)</p>
-            <a href="rate.php" class="btn btn-sm btn-light">Gestisci</a>
+            <?php if (user_can('rate', 'lettura')): ?><a href="rate.php" class="btn btn-sm btn-light">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card text-bg-dark"><div class="card-body">
             <h5 class="card-title">&euro; <?php echo format_euro((float)$morositaTot); ?></h5>
             <p class="card-text">Morosita totale</p>
-            <a href="morosita.php" class="btn btn-sm btn-light">Dettagli</a>
+            <?php if (user_can('pagamenti', 'lettura')): ?><a href="morosita.php" class="btn btn-sm btn-light">Dettagli</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card text-bg-secondary"><div class="card-body">
             <h5 class="card-title">&euro; <?php echo format_euro((float)$saldoMov); ?></h5>
             <p class="card-text">Saldo movimenti</p>
-            <a href="movimenti.php" class="btn btn-sm btn-light">Dettagli</a>
+            <?php if (user_can('movimenti', 'lettura')): ?><a href="movimenti.php" class="btn btn-sm btn-light">Dettagli</a><?php endif; ?>
         </div></div>
     </div>
     <div class="col-md-3 mb-3">
         <div class="card"><div class="card-body">
             <h5 class="card-title"><?php echo count($prossimeAssemblee); ?></h5>
             <p class="card-text">Prossime assemblee</p>
-            <a href="assemblee.php" class="btn btn-sm btn-primary">Gestisci</a>
+            <?php if (user_can('assemblee', 'lettura')): ?><a href="assemblee.php" class="btn btn-sm btn-primary">Gestisci</a><?php endif; ?>
         </div></div>
     </div>
 </div>

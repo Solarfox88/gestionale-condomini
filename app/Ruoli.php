@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/Helpers.php';
 
 class Ruoli
 {
@@ -96,9 +97,20 @@ class Ruoli
         $role = $stmt->fetchColumn();
         if ($role === 'admin') return true;
 
-        // Check via ruolo_permessi through studio_users
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM studio_users su JOIN ruolo_permessi rp ON rp.ruolo_id=su.ruolo_id JOIN permessi p ON p.id=rp.permesso_id WHERE su.user_id=:uid AND p.modulo=:mod AND p.azione=:act");
-        $stmt->execute(['uid' => $userId, 'mod' => $modulo, 'act' => $azione]);
+        // Check via ruolo_permessi through studio_users, limitato allo studio
+        // di contesto corrente: i permessi concessi da un altro studio non
+        // devono valere qui. Senza studio corrente (utenti senza righe
+        // studio_users / single-studio) nessun filtro — il risultato resta
+        // comunque coerente perche' in quel caso non esistono permessi.
+        $sql = "SELECT COUNT(*) FROM studio_users su JOIN ruolo_permessi rp ON rp.ruolo_id=su.ruolo_id JOIN permessi p ON p.id=rp.permesso_id WHERE su.user_id=:uid AND p.modulo=:mod AND p.azione=:act";
+        $params = ['uid' => $userId, 'mod' => $modulo, 'act' => $azione];
+        $sid = current_studio_id();
+        if ($sid !== null) {
+            $sql .= " AND su.studio_id = :sid";
+            $params['sid'] = $sid;
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         return (int)$stmt->fetchColumn() > 0;
     }
 

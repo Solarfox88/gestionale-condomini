@@ -25,10 +25,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Configurazione SMTP salvata.';
             audit_log('update', 'impostazioni', 0);
         }
-    } elseif ($azione === 'test') {
+    } elseif ($azione === 'test' || $azione === 'test_invio') {
+        // L'SMTP e' una configurazione globale: anche i test sono riservati
+        // al super_admin (evitano probing/relay da utenti tenant).
+        if (!is_super_admin()) {
+            $msg = 'Operazione riservata al super admin.';
+        } elseif ($azione === 'test') {
         $result = EmailService::testConnection();
         $msg = ($result === true) ? 'Connessione SMTP riuscita!' : 'Test: ' . $result;
-    } elseif ($azione === 'test_invio') {
+        } else {
         $to = trim($_POST['test_email'] ?? '');
         if ($to && filter_var($to, FILTER_VALIDATE_EMAIL)) {
             $result = EmailService::send($to, 'Test Gestionale Condomini', 'Questa e una email di test dal Gestionale Condomini. Se la ricevi, la configurazione e corretta.');
@@ -36,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             EmailService::log(null, $to, 'Test', $result === true ? 'inviato' : 'errore', is_string($result) ? $result : null);
         } else {
             $msg = 'Inserire un indirizzo email valido.';
+        }
         }
     }
 }
@@ -116,6 +122,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <div class="col-md-4">
+<?php if (is_super_admin()): ?>
 <div class="card mb-3">
 <div class="card-header">Test connessione</div>
 <div class="card-body">
@@ -130,6 +137,9 @@ include __DIR__ . '/../includes/header.php';
     </form>
 </div>
 </div>
+<?php else: ?>
+<div class="card mb-3"><div class="card-body"><small class="text-muted">I test SMTP sono riservati al super admin.</small></div></div>
+<?php endif; ?>
 </div>
 </div>
 

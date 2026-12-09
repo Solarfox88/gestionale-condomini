@@ -89,14 +89,23 @@ function update_condominio(int $id, array $data): bool
 }
 
 /**
- * Elimina un condominio.
+ * Archivia un condominio (soft delete).
+ *
+ * NOTA: fino alla versione precedente questa funzione eseguiva un hard
+ * DELETE che, per via delle FK ON DELETE CASCADE, distruggeva TUTTI i dati
+ * collegati (unita', esercizi, rate, movimenti, documenti, ecc.). Poiche'
+ * nessuna UI la invocava per una cancellazione deliberata, e' stata
+ * convertita in soft-delete: imposta status='archived' (valore ENUM gia'
+ * previsto dallo schema) senza rimuovere alcun dato. Il nome del metodo e'
+ * mantenuto per compatibilita' con i chiamanti esistenti.
+ *
  * @param int $id
  * @return bool
  */
 function delete_condominio(int $id): bool
 {
     global $pdo;
-    // Attenzione: elimina anche tutte le unità e i documenti collegati
-    $stmt = $pdo->prepare("DELETE FROM condomini WHERE id = :id");
+    // Soft delete: archiviazione reversibile dalla scheda condominio
+    $stmt = $pdo->prepare("UPDATE condomini SET status = 'archived', updated_at = NOW() WHERE id = :id AND status <> 'archived'");
     return $stmt->execute(['id' => $id]);
 }

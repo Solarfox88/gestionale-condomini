@@ -17,7 +17,7 @@ $presenze = Assemblee::getPresenze($id);
 $totMillPresenti = Assemblee::totaleMillesimiPresenti($id);
 
 global $pdo;
-$stmtTotMill = $pdo->prepare("SELECT COALESCE(SUM(millesimi_proprieta),0) FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active'");
+$stmtTotMill = $pdo->prepare("SELECT COALESCE(SUM(millesimi_proprieta),0) FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND deleted_at IS NULL");
 $stmtTotMill->execute(['cid' => (int)$cond['id']]);
 $totMillCondominio = (float)$stmtTotMill->fetchColumn();
 $quorum = $totMillCondominio > 0 ? round($totMillPresenti / $totMillCondominio * 100, 2) : 0;
@@ -29,7 +29,7 @@ include __DIR__ . '/../includes/print-header.php';
 ?>
 
 <table class="table" style="margin:15px 0;">
-<tr><th style="width:180px;">Data assemblea</th><td><?php echo !empty($assemblea['data_prima_convocazione']) ? date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])) : date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])); ?></td></tr>
+<tr><th style="width:180px;">Data assemblea</th><td><?php echo !empty($assemblea['data_prima_convocazione']) ? date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])) : (!empty($assemblea['data_seconda_convocazione']) ? date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])) : 'N/D'); ?></td></tr>
 <?php if (!empty($assemblea['data_seconda_convocazione'])): ?>
 <tr><th>Seconda convocazione</th><td><?php echo date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])); ?></td></tr>
 <?php endif; ?>

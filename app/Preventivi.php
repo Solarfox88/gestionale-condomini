@@ -50,24 +50,52 @@ class Preventivi
         $stmt = $pdo->prepare('INSERT INTO preventivi (esercizio_id,condominio_id,titolo,stato,note)
                                VALUES (:esercizio_id,:condominio_id,:titolo,:stato,:note)');
         $ok = $stmt->execute([
-            'esercizio_id' => (int)$data['esercizio_id'],
-            'condominio_id' => (int)$data['condominio_id'],
-            'titolo' => trim($data['titolo']),
+            'esercizio_id' => (int)($data['esercizio_id'] ?? 0),
+            'condominio_id' => (int)($data['condominio_id'] ?? 0),
+            'titolo' => trim((string)($data['titolo'] ?? '')),
             'stato' => $data['stato'] ?? 'bozza',
-            'note' => trim($data['note'] ?? ''),
+            'note' => trim((string)($data['note'] ?? '')),
         ]);
         return $ok ? $pdo->lastInsertId() : false;
+    }
+
+    /**
+     * Motivo per cui il preventivo non puo' essere approvato, o null.
+     * Lo stato 'approvato' e' unico per esercizio: rifiuta se ne esiste gia'
+     * un altro approvato o se il preventivo non ha voci.
+     */
+    public static function motivoBloccoApprovazione(int $id): ?string
+    {
+        global $pdo;
+        $p = self::find($id);
+        if (!$p) return 'Preventivo non trovato.';
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM preventivo_voci WHERE preventivo_id=:pid');
+        $stmt->execute(['pid' => $id]);
+        if ((int)$stmt->fetchColumn() === 0) {
+            return 'Impossibile approvare: il preventivo non ha voci.';
+        }
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM preventivi WHERE esercizio_id=:eid AND stato='approvato' AND id<>:id");
+        $stmt->execute(['eid' => (int)$p['esercizio_id'], 'id' => $id]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            return 'Esiste gia un preventivo approvato per questo esercizio.';
+        }
+        return null;
     }
 
     public static function update(int $id, array $data): bool
     {
         global $pdo;
+        // L'approvazione e' bloccata se il preventivo non ha voci o se esiste
+        // gia' un altro preventivo approvato per lo stesso esercizio.
+        if (($data['stato'] ?? 'bozza') === 'approvato' && self::motivoBloccoApprovazione($id) !== null) {
+            return false;
+        }
         $stmt = $pdo->prepare('UPDATE preventivi SET titolo=:titolo, stato=:stato, note=:note, updated_at=NOW() WHERE id=:id');
         return $stmt->execute([
             'id' => $id,
-            'titolo' => trim($data['titolo']),
+            'titolo' => trim((string)($data['titolo'] ?? '')),
             'stato' => $data['stato'] ?? 'bozza',
-            'note' => trim($data['note'] ?? ''),
+            'note' => trim((string)($data['note'] ?? '')),
         ]);
     }
 
@@ -97,9 +125,9 @@ class Preventivi
         $ok = $stmt->execute([
             'preventivo_id' => $preventivoId,
             'categoria_id' => !empty($data['categoria_id']) ? (int)$data['categoria_id'] : null,
-            'descrizione' => trim($data['descrizione']),
+            'descrizione' => trim((string)($data['descrizione'] ?? '')),
             'tipo' => $data['tipo'] ?? 'uscita',
-            'importo_previsto' => (float)$data['importo_previsto'],
+            'importo_previsto' => (float)($data['importo_previsto'] ?? 0),
         ]);
         return $ok ? $pdo->lastInsertId() : false;
     }
@@ -112,9 +140,9 @@ class Preventivi
         return $stmt->execute([
             'id' => $voceId,
             'categoria_id' => !empty($data['categoria_id']) ? (int)$data['categoria_id'] : null,
-            'descrizione' => trim($data['descrizione']),
+            'descrizione' => trim((string)($data['descrizione'] ?? '')),
             'tipo' => $data['tipo'] ?? 'uscita',
-            'importo_previsto' => (float)$data['importo_previsto'],
+            'importo_previsto' => (float)($data['importo_previsto'] ?? 0),
         ]);
     }
 

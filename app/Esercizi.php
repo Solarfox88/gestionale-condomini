@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/Rate.php';
 
 class Esercizi
 {
@@ -28,13 +29,16 @@ class Esercizi
     public static function create(array $data)
     {
         global $pdo;
-        if (strtotime($data['data_fine']) < strtotime($data['data_inizio'])) return false;
+        // Le date si confrontano solo se presenti (evita deprecazioni PHP 8.2
+        // su strtotime(null)); i campi restano comunque NOT NULL a DB.
+        if (!empty($data['data_inizio']) && !empty($data['data_fine'])
+            && strtotime((string)$data['data_fine']) < strtotime((string)$data['data_inizio'])) return false;
         $stmt = $pdo->prepare('INSERT INTO esercizi (condominio_id,nome,data_inizio,data_fine,stato) VALUES (:condominio_id,:nome,:data_inizio,:data_fine,:stato)');
         $ok = $stmt->execute([
-            'condominio_id' => (int)$data['condominio_id'],
-            'nome' => trim($data['nome']),
-            'data_inizio' => $data['data_inizio'],
-            'data_fine' => $data['data_fine'],
+            'condominio_id' => (int)($data['condominio_id'] ?? 0),
+            'nome' => trim((string)($data['nome'] ?? '')),
+            'data_inizio' => $data['data_inizio'] ?? null,
+            'data_fine' => $data['data_fine'] ?? null,
             'stato' => $data['stato'] ?? 'bozza'
         ]);
         return $ok ? $pdo->lastInsertId() : false;
@@ -43,13 +47,14 @@ class Esercizi
     public static function update(int $id, array $data): bool
     {
         global $pdo;
-        if (strtotime($data['data_fine']) < strtotime($data['data_inizio'])) return false;
+        if (!empty($data['data_inizio']) && !empty($data['data_fine'])
+            && strtotime((string)$data['data_fine']) < strtotime((string)$data['data_inizio'])) return false;
         $stmt = $pdo->prepare('UPDATE esercizi SET nome=:nome, data_inizio=:data_inizio, data_fine=:data_fine, stato=:stato, updated_at=NOW() WHERE id=:id');
         return $stmt->execute([
             'id' => $id,
-            'nome' => trim($data['nome']),
-            'data_inizio' => $data['data_inizio'],
-            'data_fine' => $data['data_fine'],
+            'nome' => trim((string)($data['nome'] ?? '')),
+            'data_inizio' => $data['data_inizio'] ?? null,
+            'data_fine' => $data['data_fine'] ?? null,
             'stato' => $data['stato'] ?? 'bozza',
         ]);
     }
@@ -63,16 +68,20 @@ class Esercizi
     {
         global $pdo;
         $figli = 0;
-        $stmt = $pdo->prepare('SELECT COUNT(*) FROM movimenti WHERE esercizio_id=:id AND deleted_at IS NULL');
+        // I figli soft-deleted bloccano comunque la delete (CASCADE fisico).
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM movimenti WHERE esercizio_id=:id');
         $stmt->execute(['id' => $id]);
         $figli += (int)$stmt->fetchColumn();
-        $stmt = $pdo->prepare('SELECT COUNT(*) FROM rate WHERE esercizio_id=:id AND deleted_at IS NULL');
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM rate WHERE esercizio_id=:id');
         $stmt->execute(['id' => $id]);
         $figli += (int)$stmt->fetchColumn();
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM preventivi WHERE esercizio_id=:id');
         $stmt->execute(['id' => $id]);
         $figli += (int)$stmt->fetchColumn();
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM conguagli WHERE esercizio_id=:id');
+        $stmt->execute(['id' => $id]);
+        $figli += (int)$stmt->fetchColumn();
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM riparti WHERE esercizio_id=:id');
         $stmt->execute(['id' => $id]);
         $figli += (int)$stmt->fetchColumn();
         if ($figli > 0) return false;
@@ -150,6 +159,10 @@ class Esercizi
 
     /**
      * Calcola e salva conguagli per un esercizio.
+     * Nota: il consuntivo (totale uscite) e' ripartito per millesimi_proprieta
+     * delle unita attive; non viene fatta una ripartizione per tabella o per
+     * categoria di spesa perche' i movimenti di prima nota non sono legati a
+     * una tabella millesimale specifica.
      */
     public static function calcolaConguagli(int $esercizioId): array
     {
@@ -238,39 +251,90 @@ class Esercizi
     }
 
     /**
-     * Genera rate da conguagli positivi (debito residuo).
+     * Esercizio "aperto" piu recente del condominio: e' il target su cui
+     * emettere le rate di conguaglio di un esercizio consuntivato.
+     */
+    public static function esercizioApertoCorrente(int $condominioId): ?array
+    {
+        global $pdo;
+        $stmt = $pdo->prepare("SELECT * FROM esercizi WHERE condominio_id=:cid AND stato='aperto' ORDER BY data_inizio DESC, id DESC LIMIT 1");
+        $stmt->execute(['cid' => $condominioId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Genera rate dai conguagli non ancora convertiti (rata_id IS NULL).
+     * Le rate vengono emesse sull'esercizio APERTO corrente del condominio
+     * (non sull'esercizio consuntivato, che puo essere chiuso): se non esiste
+     * un esercizio aperto ritorna -1 (errore esplicito per il chiamante).
+     * Per i conguagli NEGATIVI (credito del condomino) viene emessa una rata
+     * di storno con importo negativo: aggiornaStato() la marca 'pagata'
+     * (totale pagato 0 >= importo negativo), scelta voluta cosi' che il
+     * credito riduca il dovuto complessivo senza risultare insoluta.
+     * Il claim su ogni conguaglio e' atomico (UPDATE ... AND rata_id IS NULL):
+     * in caso di doppia esecuzione concorrente la rata appena creata viene
+     * rimossa e il conguaglio saltato.
+     * Ritorna il numero di rate generate, 0 in caso di nessuna generazione,
+     * -1 se manca un esercizio aperto.
      */
     public static function generaRateConguaglio(int $esercizioId, string $scadenza): int
     {
         global $pdo;
-        // Blocco: non si possono emettere rate su un esercizio chiuso.
+        // Blocco: non si generano rate di conguaglio da un esercizio chiuso.
         if (self::isChiuso($esercizioId)) return 0;
 
-        $stmt = $pdo->prepare("SELECT cg.*, u.scala, u.piano, u.interno FROM conguagli cg JOIN unita_immobiliari u ON u.id=cg.unita_id WHERE cg.esercizio_id=:eid AND cg.importo_conguaglio > 0 AND cg.rata_id IS NULL");
+        $esercizio = self::find($esercizioId);
+        if (!$esercizio) return 0;
+
+        // Le rate si emettono sull'esercizio aperto corrente del condominio.
+        $esercizioAperto = self::esercizioApertoCorrente((int)$esercizio['condominio_id']);
+        if (!$esercizioAperto) return -1;
+        $targetEsercizioId = (int)$esercizioAperto['id'];
+
+        $stmt = $pdo->prepare("SELECT cg.*, u.scala, u.piano, u.interno FROM conguagli cg JOIN unita_immobiliari u ON u.id=cg.unita_id WHERE cg.esercizio_id=:eid AND cg.importo_conguaglio <> 0 AND cg.rata_id IS NULL");
         $stmt->execute(['eid' => $esercizioId]);
         $conguagli = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $esercizio = self::find($esercizioId);
         $count = 0;
 
         $insRata = $pdo->prepare('INSERT INTO rate (esercizio_id,condominio_id,unita_id,descrizione,importo,scadenza,stato) VALUES (:eid,:cid,:uid,:desc,:imp,:scad,:stato)');
-        $updCong = $pdo->prepare('UPDATE conguagli SET rata_id=:rid WHERE id=:id');
+        $updCong = $pdo->prepare('UPDATE conguagli SET rata_id=:rid WHERE id=:id AND rata_id IS NULL');
+        $delRata = $pdo->prepare('DELETE FROM rate WHERE id=:id');
 
         $pdo->beginTransaction();
         try {
             foreach ($conguagli as $cg) {
-                $desc = 'Conguaglio ' . $esercizio['nome'] . ' - Sc.' . ($cg['scala'] ?? '') . ' P.' . ($cg['piano'] ?? '') . ' Int.' . ($cg['interno'] ?? '');
+                $cong = (float)$cg['importo_conguaglio'];
+                $unitaLabel = ' - Sc.' . ($cg['scala'] ?? '') . ' P.' . ($cg['piano'] ?? '') . ' Int.' . ($cg['interno'] ?? '');
+                if ($cong < 0) {
+                    // Credito del condomino: rata di storno a importo negativo.
+                    $desc = 'Storno credito conguaglio ' . $esercizio['nome'] . $unitaLabel;
+                } else {
+                    $desc = 'Conguaglio ' . $esercizio['nome'] . $unitaLabel;
+                }
                 $insRata->execute([
-                    'eid' => $esercizioId,
+                    'eid' => $targetEsercizioId,
                     'cid' => (int)$cg['condominio_id'],
                     'uid' => (int)$cg['unita_id'],
                     'desc' => $desc,
-                    'imp' => (float)$cg['importo_conguaglio'],
+                    'imp' => $cong,
                     'scad' => $scadenza,
                     'stato' => 'da_pagare',
                 ]);
-                $rataId = $pdo->lastInsertId();
+                $rataId = (int)$pdo->lastInsertId();
+                // Claim atomico: se un'altra esecuzione ha gia collegato una
+                // rata a questo conguaglio, la rata appena inserita e' orfana
+                // e va rimossa; il conguaglio si salta.
                 $updCong->execute(['rid' => $rataId, 'id' => $cg['id']]);
+                if ($updCong->rowCount() === 0) {
+                    $delRata->execute(['id' => $rataId]);
+                    continue;
+                }
+                if ($cong < 0) {
+                    // Marca la rata di storno come 'pagata' (credito, non dovuta).
+                    Rate::aggiornaStato($rataId);
+                }
                 $count++;
             }
             $pdo->commit();

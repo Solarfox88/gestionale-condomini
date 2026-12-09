@@ -8,15 +8,20 @@ global $pdo;
 
 $msg = '';
 
-// Le azioni di backup (dump completo DB / storage) sono riservate al super_admin.
-if (isset($_GET['azione']) && !is_super_admin()) {
+// Le azioni di backup (dump completo DB / storage) sono mutanti e riservate
+// al super_admin: solo via POST con token CSRF.
+$azione = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    $azione = $_POST['azione'] ?? '';
+}
+if ($azione !== '' && !is_super_admin()) {
     header('HTTP/1.1 403 Forbidden');
     echo 'Operazione riservata al super admin.';
     exit;
 }
 
 // Backup SQL export
-if (isset($_GET['azione']) && $_GET['azione'] === 'export_sql') {
+if ($azione === 'export_sql') {
     header('Content-Type: application/sql; charset=utf-8');
     header('Content-Disposition: attachment; filename="backup_condomini_' . date('Ymd_His') . '.sql"');
 
@@ -53,7 +58,7 @@ if (isset($_GET['azione']) && $_GET['azione'] === 'export_sql') {
 }
 
 // Backup storage (zip)
-if (isset($_GET['azione']) && $_GET['azione'] === 'backup_storage') {
+if ($azione === 'backup_storage') {
     $storageDir = __DIR__ . '/../storage';
     if (!is_dir($storageDir)) {
         $msg = 'Directory storage non trovata.';
@@ -144,7 +149,11 @@ include __DIR__ . '/../includes/header.php';
     <div class="card-header"><strong>Backup database (SQL)</strong></div>
     <div class="card-body">
         <p>Esporta tutte le tabelle e i dati in un file SQL ripristinabile tramite phpMyAdmin o mysql CLI.</p>
-        <a href="?azione=export_sql" class="btn btn-primary">Scarica backup SQL</a>
+        <form method="post">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="azione" value="export_sql">
+            <button type="submit" class="btn btn-primary">Scarica backup SQL</button>
+        </form>
     </div>
     </div>
 </div>
@@ -153,7 +162,11 @@ include __DIR__ . '/../includes/header.php';
     <div class="card-header"><strong>Backup documenti (ZIP)</strong></div>
     <div class="card-body">
         <p>Scarica tutti i documenti caricati nel gestionale in un archivio ZIP.</p>
-        <a href="?azione=backup_storage" class="btn btn-success">Scarica backup documenti</a>
+        <form method="post">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="azione" value="backup_storage">
+            <button type="submit" class="btn btn-success">Scarica backup documenti</button>
+        </form>
         <?php if (!class_exists('ZipArchive')): ?><br><small class="text-warning">Estensione ZIP non disponibile — usare FTP.</small><?php endif; ?>
     </div>
     </div>

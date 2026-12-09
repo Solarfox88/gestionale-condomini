@@ -79,7 +79,7 @@ if ($condIds) {
     $ph = implode(',', array_fill(0, count($condIds), '?'));
     Rate::aggiornaScadute();
 
-    $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, ui.scala, ui.piano, ui.interno FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC LIMIT 10");
+    $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, ui.scala, ui.piano, ui.interno FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id AND ui.deleted_at IS NULL WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC LIMIT 10");
     $stmtR->execute($visParams);
     $myRate = $stmtR->fetchAll(PDO::FETCH_ASSOC);
 

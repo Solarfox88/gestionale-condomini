@@ -75,7 +75,9 @@ include __DIR__ . '/../includes/header.php';
                         <td><?php echo htmlspecialchars($cond['comune']); ?></td>
                         <td>
                             <a href="<?php echo url('/admin/condominio-detail.php?id=' . (int)$cond['id']); ?>" class="btn btn-sm btn-primary">Dettaglio</a>
+                            <?php if (user_can('condomini', 'scrittura')): ?>
                             <a href="<?php echo url('/admin/condominio-edit.php?id=' . (int)$cond['id']); ?>" class="btn btn-sm btn-secondary">Modifica</a>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -83,6 +85,7 @@ include __DIR__ . '/../includes/header.php';
         </table>
     </div>
     <div class="col-md-6">
+        <?php if (user_can('condomini', 'scrittura')): ?>
         <h4>Crea nuovo condominio</h4>
         <form method="post">
             <?php echo csrf_field(); ?>
@@ -132,6 +135,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <button type="submit" class="btn btn-primary">Crea</button>
         </form>
+        <?php endif; ?>
     </div>
 </div>
 

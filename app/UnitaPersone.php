@@ -32,9 +32,18 @@ function create_unita_persona(array $data): bool
     ]);
 }
 
-function delete_unita_persona(int $id): bool
+function delete_unita_persona(int $id, ?int $unitaId = null): bool
 {
     global $pdo;
-    $stmt = $pdo->prepare("DELETE FROM unita_persone WHERE id = :id");
-    return $stmt->execute(['id' => $id]);
+    // Se $unitaId e' valorizzato l'associazione deve appartenere a quell'unita:
+    // evita la rimozione di associazioni di altre unita via ID manomesso.
+    $sql = "DELETE FROM unita_persone WHERE id = :id";
+    $params = ['id' => $id];
+    if ($unitaId !== null) {
+        $sql .= " AND unita_id = :uid";
+        $params['uid'] = $unitaId;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->rowCount() > 0;
 }

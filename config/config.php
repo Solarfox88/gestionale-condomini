@@ -2,6 +2,12 @@
 // Configurazione principale del progetto.
 // Impostare qui i parametri di connessione al database.
 
+// --------------- Error handling ---------------
+// Produzione: nessun errore a video, tutto nel log PHP.
+error_reporting(E_ALL);
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 // Host del database (di solito localhost su servizi di hosting condiviso)
 $host = 'localhost';
 // Nome del database
@@ -24,7 +30,10 @@ if (!defined('BASE_URL')) {
 // Se impostato viene usato per i link inviati via email (es. reset password)
 // al posto di $_SERVER['HTTP_HOST'], evitando host header poisoning.
 // Esempio: define('APP_URL', 'https://condomini.example.com');
-// Lasciare vuoto '' per usare l'host della richiesta corrente.
+// Lasciare vuoto '' per usare l'host della richiesta corrente (validato con
+// whitelist in forgot-password.php). FORTEMENTE RACCOMANDATO in produzione:
+// il fallback su HTTP_HOST resta un punto debole se il web server non
+// restringe gli Host accettati.
 if (!defined('APP_URL')) {
     define('APP_URL', '');
 }
@@ -42,9 +51,13 @@ if (session_status() == PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.cookie_httponly', '1');
     ini_set('session.cookie_samesite', 'Lax');
+    // GC sessione: file di sessione oltre 1 ora considerati scaduti
+    ini_set('session.gc_maxlifetime', '3600');
     // Cookie di sessione solo su HTTPS quando la connessione e cifrata
+    // (incluso il caso reverse proxy che termina TLS: X-Forwarded-Proto)
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['SERVER_PORT'] ?? '') == 443);
+        || (($_SERVER['SERVER_PORT'] ?? '') == 443)
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     ini_set('session.cookie_secure', $isHttps ? '1' : '0');
     session_start();
 }

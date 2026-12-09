@@ -31,7 +31,7 @@ $cond = get_condominio((int)$pg['condominio_id']);
 // Persona proprietaria
 $stmtP = $pdo->prepare("SELECT p.nome, p.cognome, p.ragione_sociale, p.codice_fiscale
     FROM persone p JOIN unita_persone up ON up.persona_id = p.id
-    WHERE up.unita_id = :uid AND up.ruolo = 'proprietario' LIMIT 1");
+    WHERE up.unita_id = :uid AND up.ruolo = 'proprietario' AND p.deleted_at IS NULL LIMIT 1");
 $stmtP->execute(['uid' => (int)$pg['unita_id']]);
 $persona = $stmtP->fetch(PDO::FETCH_ASSOC);
 

@@ -108,7 +108,7 @@
                                     <li><a class="dropdown-item" href="<?php echo url('/admin/studi.php'); ?>">Studi / Tenant</a></li>
                                     <li><a class="dropdown-item" href="<?php echo url('/admin/ruoli.php'); ?>">Ruoli e Permessi</a></li>
                                     <li><hr class="dropdown-divider"></li>
-                                    <?php if (user_can('audit')): ?><li><a class="dropdown-item" href="<?php echo url('/admin/audit-log.php'); ?>">Audit Log</a></li><?php endif; ?>
+                                    <?php if (user_can('audit', 'lettura')): ?><li><a class="dropdown-item" href="<?php echo url('/admin/audit-log.php'); ?>">Audit Log</a></li><?php endif; ?>
                                 </ul>
                             </li>
                             <?php endif; ?>
@@ -125,7 +125,12 @@
                 <ul class="navbar-nav ms-auto">
                     <?php if (is_logged_in()): ?>
                         <li class="nav-item"><span class="nav-link text-light"><?php echo htmlspecialchars($_SESSION['user']['name'] ?? ''); ?></span></li>
-                        <li class="nav-item"><a class="nav-link" href="<?php echo url('/logout.php'); ?>">Logout</a></li>
+                        <li class="nav-item">
+                            <form method="post" action="<?php echo url('/logout.php'); ?>" class="d-inline">
+                                <?php echo csrf_field(); ?>
+                                <button type="submit" class="btn btn-link nav-link">Logout</button>
+                            </form>
+                        </li>
                     <?php else: ?>
                         <li class="nav-item"><a class="nav-link" href="<?php echo url('/login.php'); ?>">Login</a></li>
                         <li class="nav-item"><a class="nav-link" href="<?php echo url('/register.php'); ?>">Registrati</a></li>

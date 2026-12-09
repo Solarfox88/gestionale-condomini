@@ -20,8 +20,8 @@ global $pdo;
 $stmtU = $pdo->prepare("SELECT ui.*, p.nome AS p_nome, p.cognome AS p_cognome, p.ragione_sociale, up.ruolo, up.percentuale
     FROM unita_immobiliari ui
     LEFT JOIN unita_persone up ON up.unita_id = ui.id
-    LEFT JOIN persone p ON p.id = up.persona_id
-    WHERE ui.condominio_id = :cid
+    LEFT JOIN persone p ON p.id = up.persona_id AND p.deleted_at IS NULL
+    WHERE ui.condominio_id = :cid AND ui.deleted_at IS NULL
     ORDER BY ui.scala, ui.piano, ui.interno, p.cognome");
 $stmtU->execute(['cid' => $id]);
 $unita = $stmtU->fetchAll(PDO::FETCH_ASSOC);

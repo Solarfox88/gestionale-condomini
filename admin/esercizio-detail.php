@@ -60,7 +60,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         } else {
             $scadenza = $_POST['scadenza_conguaglio'] ?? date('Y-m-d', strtotime('+30 days'));
             $count = Esercizi::generaRateConguaglio($id, $scadenza);
-            $msg = $count > 0 ? $count . ' rate di conguaglio generate.' : 'Nessuna rata generata (nessun conguaglio positivo o gia generato).';
+            if ($count === -1) {
+                $msg = 'Errore: nessun esercizio aperto per questo condominio. Le rate di conguaglio devono essere emesse su un esercizio aperto: crearne o riaprirne uno.';
+            } else {
+                $msg = $count > 0 ? $count . ' rate di conguaglio generate.' : 'Nessuna rata generata (conguagli nulli o gia generati).';
+            }
         }
     } elseif ($azione === 'elimina') {
         if (Esercizi::delete($id)) {
@@ -76,6 +80,8 @@ $quadrature = Esercizi::quadrature($id);
 $movimenti = Movimenti::all(['esercizio_id' => $id, 'condominio_id' => $esercizio['condominio_id']]);
 $preventivo = Preventivi::findByEsercizio($id);
 $conguagli = Esercizi::conguagli($id);
+// Esercizio aperto su cui verrebbero emesse le rate di conguaglio.
+$esercizioAperto = Esercizi::esercizioApertoCorrente((int)$esercizio['condominio_id']);
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -201,6 +207,11 @@ include __DIR__ . '/../includes/header.php';
         <label class="form-label d-inline ms-2">Scadenza:</label>
         <input type="date" name="scadenza_conguaglio" value="<?php echo date('Y-m-d', strtotime('+30 days')); ?>" class="form-control d-inline" style="width:160px">
         <button class="btn btn-success btn-sm">Genera rate conguaglio</button>
+        <?php if ($esercizioAperto): ?>
+        <small class="text-muted ms-2">Addebito su esercizio aperto: <strong><?php echo h($esercizioAperto['nome']); ?></strong></small>
+        <?php else: ?>
+        <small class="text-danger ms-2">Nessun esercizio aperto: le rate non possono essere emesse.</small>
+        <?php endif; ?>
     </form>
     <?php endif; ?>
 </div>

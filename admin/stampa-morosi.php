@@ -24,8 +24,9 @@ $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
     JOIN condomini c ON c.id = r.condominio_id
     JOIN unita_immobiliari ui ON ui.id = r.unita_id
     LEFT JOIN unita_persone up ON up.unita_id = ui.id AND up.ruolo = 'proprietario'
-    LEFT JOIN persone p ON p.id = up.persona_id
-    WHERE r.deleted_at IS NULL AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()" . tenant_condomini_filter('c');
+    LEFT JOIN persone p ON p.id = up.persona_id AND p.deleted_at IS NULL
+    WHERE r.deleted_at IS NULL AND ui.deleted_at IS NULL AND r.stato != 'pagata' AND r.scadenza < CURDATE()
+    AND (r.importo - COALESCE((SELECT SUM(pg2.importo) FROM pagamenti pg2 WHERE pg2.rata_id = r.id AND pg2.deleted_at IS NULL), 0)) > 0" . tenant_condomini_filter('c');
 $params = [];
 if ($condId) { $sql .= ' AND r.condominio_id = :cid'; $params['cid'] = $condId; }
 $sql .= ' ORDER BY c.nome, ui.scala, ui.piano, ui.interno, r.scadenza';

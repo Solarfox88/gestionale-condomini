@@ -51,22 +51,26 @@ $filtro = $_GET['filtro'] ?? 'aperte';
 $myRate = []; $myPagamenti = []; $totDovuto = 0; $totPagato = 0;
 
 if ($visParts) {
+    // Una sola query: il totale pagato per rata arriva da una subquery
+    // aggregata (GROUP BY rata_id) in LEFT JOIN, niente N+1.
+    $selRate = "SELECT r.*, c.nome AS condominio_nome, c.iban AS condominio_iban, ui.scala, ui.piano, ui.interno,
+                    COALESCE(pgagg.pagato, 0) AS pagato
+                FROM rate r
+                JOIN condomini c ON c.id=r.condominio_id
+                JOIN unita_immobiliari ui ON ui.id=r.unita_id AND ui.deleted_at IS NULL
+                LEFT JOIN (SELECT rata_id, SUM(importo) AS pagato FROM pagamenti WHERE deleted_at IS NULL GROUP BY rata_id) pgagg ON pgagg.rata_id = r.id";
     if ($filtro === 'pagate') {
-        $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, c.iban AS condominio_iban, ui.scala, ui.piano, ui.interno
-                                FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id
+        $stmtR = $pdo->prepare("$selRate
                                 WHERE $visSql AND r.deleted_at IS NULL AND r.stato='pagata' ORDER BY r.scadenza DESC");
     } else {
-        $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, c.iban AS condominio_iban, ui.scala, ui.piano, ui.interno
-                                FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id
+        $stmtR = $pdo->prepare("$selRate
                                 WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC");
     }
     $stmtR->execute($visParams);
     $myRate = $stmtR->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($myRate as &$r) {
-        $stmtP = $pdo->prepare("SELECT SUM(importo) FROM pagamenti WHERE rata_id = :rid AND deleted_at IS NULL");
-        $stmtP->execute(['rid' => $r['id']]);
-        $r['pagato'] = (float)$stmtP->fetchColumn();
+        $r['pagato'] = (float)$r['pagato'];
         $r['residuo'] = (float)$r['importo'] - $r['pagato'];
         $totDovuto += (float)$r['importo'];
         $totPagato += $r['pagato'];

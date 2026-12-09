@@ -13,7 +13,7 @@ if (!$ticket || (int)$ticket['aperto_da'] !== (int)$_SESSION['user']['id']) {
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
-    Tickets::addMessaggio($id, (int)$_SESSION['user']['id'], $_POST['messaggio'], false);
+    Tickets::addMessaggio($id, (int)$_SESSION['user']['id'], $_POST['messaggio'] ?? '', false);
     $msg = 'Messaggio inviato.';
 }
 

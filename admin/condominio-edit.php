@@ -57,47 +57,47 @@ include __DIR__ . '/../includes/header.php';
     <?php echo csrf_field(); ?>
     <div class="mb-2">
         <label class="form-label">Nome</label>
-        <input type="text" class="form-control" name="nome" value="<?php echo htmlspecialchars($condominio['nome']); ?>" required>
+        <input type="text" class="form-control" name="nome" value="<?php echo h($condominio['nome']); ?>" required>
     </div>
     <div class="mb-2">
         <label class="form-label">Codice Fiscale</label>
-        <input type="text" class="form-control" name="codice_fiscale" value="<?php echo htmlspecialchars($condominio['codice_fiscale']); ?>">
+        <input type="text" class="form-control" name="codice_fiscale" value="<?php echo h($condominio['codice_fiscale']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Indirizzo</label>
-        <input type="text" class="form-control" name="indirizzo" value="<?php echo htmlspecialchars($condominio['indirizzo']); ?>">
+        <input type="text" class="form-control" name="indirizzo" value="<?php echo h($condominio['indirizzo']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Comune</label>
-        <input type="text" class="form-control" name="comune" value="<?php echo htmlspecialchars($condominio['comune']); ?>">
+        <input type="text" class="form-control" name="comune" value="<?php echo h($condominio['comune']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Provincia</label>
-        <input type="text" class="form-control" name="provincia" value="<?php echo htmlspecialchars($condominio['provincia']); ?>">
+        <input type="text" class="form-control" name="provincia" value="<?php echo h($condominio['provincia']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">CAP</label>
-        <input type="text" class="form-control" name="cap" value="<?php echo htmlspecialchars($condominio['cap']); ?>">
+        <input type="text" class="form-control" name="cap" value="<?php echo h($condominio['cap']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">IBAN</label>
-        <input type="text" class="form-control" name="iban" value="<?php echo htmlspecialchars($condominio['iban']); ?>">
+        <input type="text" class="form-control" name="iban" value="<?php echo h($condominio['iban']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Banca</label>
-        <input type="text" class="form-control" name="banca" value="<?php echo htmlspecialchars($condominio['banca']); ?>">
+        <input type="text" class="form-control" name="banca" value="<?php echo h($condominio['banca']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Email</label>
-        <input type="email" class="form-control" name="email" value="<?php echo htmlspecialchars($condominio['email']); ?>">
+        <input type="email" class="form-control" name="email" value="<?php echo h($condominio['email']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">PEC</label>
-        <input type="email" class="form-control" name="pec" value="<?php echo htmlspecialchars($condominio['pec']); ?>">
+        <input type="email" class="form-control" name="pec" value="<?php echo h($condominio['pec']); ?>">
     </div>
     <div class="mb-2">
         <label class="form-label">Note</label>
-        <textarea class="form-control" name="note"><?php echo htmlspecialchars($condominio['note']); ?></textarea>
+        <textarea class="form-control" name="note"><?php echo h($condominio['note']); ?></textarea>
     </div>
     <div class="mb-2">
         <label class="form-label">Stato</label>

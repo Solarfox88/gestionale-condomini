@@ -149,19 +149,28 @@ function render_studio_switcher(): void
 
 /**
  * Verifica se l'utente corrente e un super_admin.
+ * Il risultato e cacheato per-request (static): il ruolo non cambia
+ * nel corso di una singola richiesta.
  */
 function is_super_admin(): bool
 {
+    static $resolved = false;
+    static $cached = false;
+    if ($resolved) return $cached;
+    $resolved = true;
+
     $uid = $_SESSION['user']['id'] ?? null;
-    if (!$uid) return false;
+    if (!$uid) { $cached = false; return false; }
     // Legacy admin without studio => super_admin
     if (($_SESSION['user']['role'] ?? '') === 'admin') {
         global $pdo;
-        $stmt = $pdo->prepare("SELECT r.slug FROM studio_users su JOIN ruoli r ON r.id=su.ruolo_id WHERE su.user_id=:uid LIMIT 1");
+        $stmt = $pdo->prepare("SELECT r.slug FROM studio_users su JOIN ruoli r ON r.id=su.ruolo_id WHERE su.user_id=:uid ORDER BY (r.slug='super_admin') DESC LIMIT 1");
         $stmt->execute(['uid' => (int)$uid]);
         $slug = $stmt->fetchColumn();
-        return $slug === 'super_admin' || $slug === false;
+        $cached = ($slug === 'super_admin' || $slug === false);
+        return $cached;
     }
+    $cached = false;
     return false;
 }
 
@@ -184,13 +193,19 @@ function tenant_condomini_filter(string $alias = 'c'): string
  */
 function get_tenant_condomini_ids(): ?array
 {
-    if (is_super_admin()) return null;
+    static $resolved = false;
+    static $cached = null;
+    if ($resolved) return $cached;
+    $resolved = true;
+
+    if (is_super_admin()) { $cached = null; return null; }
     $sid = current_studio_id();
-    if (!$sid) return null; // single-studio mode
+    if (!$sid) { $cached = null; return null; } // single-studio mode
     global $pdo;
     $stmt = $pdo->prepare("SELECT id FROM condomini WHERE studio_id = :sid");
     $stmt->execute(['sid' => $sid]);
-    return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    $cached = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    return $cached;
 }
 
 /**
@@ -205,15 +220,61 @@ function can_access_condominio(int $condominioId): bool
 }
 
 /**
+ * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
+ * se e' collegata (unita_persone) a unita di condomini dello studio,
+ * e' fornitore di ritenute dello studio, oppure non e' collegata ad
+ * alcun condominio (orfana). super_admin/single-studio -> sempre true.
+ */
+function persona_accessible(int $personaId): bool
+{
+    if (is_super_admin()) return true;
+    $ids = get_tenant_condomini_ids();
+    if ($ids === null) return true;
+    if (!$ids) return false;
+    global $pdo;
+    $in = implode(',', array_map('intval', $ids));
+    $pid = (int)$personaId;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
+    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
+    return $anyLink === 0 && $anyRit === 0;
+}
+
+/**
  * Blocca con 403 se il condominio non e accessibile.
  */
 function require_condominio_access(int $condominioId): void
 {
     if (!can_access_condominio($condominioId)) {
-        header('HTTP/1.1 403 Forbidden');
-        echo 'Accesso negato a questo condominio.';
-        exit;
+        http_error_page(403, 'Accesso negato a questo condominio.');
     }
+}
+
+/**
+ * Renderizza una pagina di errore minimale e termina la richiesta.
+ * Non include header.php perche potrebbe non essere ancora caricato.
+ */
+function http_error_page(int $status, string $message): void
+{
+    http_response_code($status);
+    $title = $status === 403 ? 'Accesso negato' : 'Errore ' . $status;
+    echo '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>' . h($title) . '</title>'
+        . '<style>'
+        . 'body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f6f8;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;}'
+        . '.err-box{background:#fff;border:1px solid #dee2e6;border-radius:8px;padding:32px 40px;max-width:460px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.08);}'
+        . '.err-box h1{font-size:22px;margin:0 0 12px;color:#842029;}'
+        . '.err-box p{color:#555;margin:0 0 20px;}'
+        . '.err-box a{display:inline-block;padding:8px 18px;background:#0d6efd;color:#fff;border-radius:5px;text-decoration:none;}'
+        . '.err-box a:hover{background:#0b5ed7;}'
+        . '</style></head><body>'
+        . '<div class="err-box"><h1>' . h($title) . '</h1>'
+        . '<p>' . h($message) . '</p>'
+        . '<a href="javascript:history.back()">Torna indietro</a>'
+        . '</div></body></html>';
+    exit;
 }
 
 /**
@@ -234,8 +295,6 @@ function user_can(string $modulo, string $azione = 'lettura'): bool
 function require_permission(string $modulo, string $azione = 'lettura'): void
 {
     if (!user_can($modulo, $azione)) {
-        header('HTTP/1.1 403 Forbidden');
-        echo 'Non hai i permessi per questa operazione.';
-        exit;
+        http_error_page(403, 'Non hai i permessi per questa operazione.');
     }
 }

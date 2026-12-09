@@ -21,8 +21,9 @@ $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
         FROM rate r
         JOIN condomini c ON c.id=r.condominio_id
         JOIN unita_immobiliari ui ON ui.id=r.unita_id
-        WHERE r.deleted_at IS NULL AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')
-        AND r.scadenza < CURDATE()" . tenant_condomini_filter('c');
+        WHERE r.deleted_at IS NULL AND ui.deleted_at IS NULL AND r.stato <> 'pagata'
+        AND r.scadenza < CURDATE()
+        AND r.importo - COALESCE((SELECT SUM(pg2.importo) FROM pagamenti pg2 WHERE pg2.rata_id=r.id AND pg2.deleted_at IS NULL),0) > 0" . tenant_condomini_filter('c');
 $params = [];
 if ($condFilter) { $sql .= ' AND r.condominio_id=:cid'; $params['cid'] = $condFilter; }
 $sql .= ' ORDER BY r.scadenza ASC';
@@ -60,15 +61,17 @@ include __DIR__ . '/../includes/header.php';
     </select></div>
     <div class="col-auto"><a href="morosita.php" class="btn btn-secondary">Reset</a></div>
     <div class="col-auto"><a href="?<?php echo http_build_query(array_merge($_GET, ['export'=>'csv'])); ?>" class="btn btn-success">Esporta CSV</a></div>
+    <?php if (user_can('stampe', 'lettura')): ?>
     <div class="col-auto"><a href="stampa-morosi.php?<?php echo $condFilter ? 'condominio_id=' . $condFilter : ''; ?>" class="btn btn-outline-info" target="_blank">Stampa Morosi</a></div>
     <div class="col-auto"><a href="stampa-sollecito.php?<?php echo $condFilter ? 'condominio_id=' . $condFilter : ''; ?>" class="btn btn-outline-warning" target="_blank">Stampa Sollecito</a></div>
-    <?php if ($condFilter): ?>
+    <?php endif; ?>
+    <?php if ($condFilter && user_can('comunicazioni', 'scrittura')): ?>
     <div class="col-auto"><button type="submit" form="formSollecitoMassivo" class="btn btn-warning" onclick="return confirm('Creare un sollecito per i condomini con rate insolute?')">Sollecito massivo</button></div>
     <?php endif; ?>
 </div>
 </form>
 
-<?php if ($condFilter): ?>
+<?php if ($condFilter && user_can('comunicazioni', 'scrittura')): ?>
 <form id="formSollecitoMassivo" method="post" action="comunicazioni.php" class="d-none">
     <?php echo csrf_field(); ?>
     <input type="hidden" name="azione" value="sollecito_massivo">

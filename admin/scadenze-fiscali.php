@@ -14,27 +14,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     $action = $_POST['action'] ?? '';
     if ($action === 'create') {
         // condominio_id vuoto = scadenza "generale": riservata al super_admin
-        // (can_access_condominio(0) e' false per gli utenti tenant).
+        if (empty($_POST['condominio_id']) && !is_super_admin()) {
+            $msg = 'Le scadenze generali possono essere create solo dal super admin.';
+        } else {
         require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = ScadenzeFiscali::create($_POST);
         if ($id) {
             audit_log('create', 'scadenze_fiscali', $id, $_POST['descrizione'] ?? '');
             $msg = 'Scadenza creata.';
         }
+        }
     } elseif ($action === 'complete' && !empty($_POST['id'])) {
         $s = ScadenzeFiscali::find((int)$_POST['id']);
         if ($s) {
-            if (!empty($s['condominio_id'])) require_condominio_access((int)$s['condominio_id']);
-            $s['stato'] = 'completata';
-            ScadenzeFiscali::update((int)$_POST['id'], $s);
-            audit_log('update', 'scadenze_fiscali', (int)$_POST['id'], 'Completata');
-            $msg = 'Scadenza completata.';
+            if (!empty($s['condominio_id'])) {
+                require_condominio_access((int)$s['condominio_id']);
+            } elseif (!is_super_admin()) {
+                // scadenza "generale" (condominio_id NULL): solo super_admin
+                $msg = 'Le scadenze generali possono essere completate solo dal super admin.';
+                $s = null;
+            }
+            if ($s) {
+                $s['stato'] = 'completata';
+                ScadenzeFiscali::update((int)$_POST['id'], $s);
+                audit_log('update', 'scadenze_fiscali', (int)$_POST['id'], 'Completata');
+                $msg = 'Scadenza completata.';
+            }
         }
     } elseif ($action === 'delete' && !empty($_POST['id'])) {
         // find() applica il filtro tenant: null = record inesistente o non accessibile
         $s = ScadenzeFiscali::find((int)$_POST['id']);
         if (!$s) {
             $msg = 'Scadenza non trovata.';
+        } elseif (empty($s['condominio_id']) && !is_super_admin()) {
+            $msg = 'Le scadenze generali possono essere eliminate solo dal super admin.';
         } else {
             ScadenzeFiscali::delete((int)$_POST['id']);
             audit_log('delete', 'scadenze_fiscali', (int)$_POST['id'], 'Eliminata');

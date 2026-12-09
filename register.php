@@ -15,6 +15,28 @@ if (is_logged_in()) {
 $errors = [];
 $success = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    // Rate limit: max 5 registrazioni/ora per IP. Riutilizza login_attempts
+    // con chiave 'register:<ip>' (fail-open solo se la tabella non e stata
+    // ancora migrata — 42S02; altri errori DB bloccano la registrazione).
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+    $registerKey = 'register:' . $ip;
+    $rateLimited = false;
+    try {
+        $stmtRL = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE email = :email AND ip_address = :ip AND attempted_at > (NOW() - INTERVAL 1 HOUR)");
+        $stmtRL->execute(['email' => $registerKey, 'ip' => $ip]);
+        $rateLimited = (int)$stmtRL->fetchColumn() >= 5;
+        if (!$rateLimited) {
+            $pdo->prepare("INSERT INTO login_attempts (email, ip_address, attempted_at) VALUES (:email, :ip, NOW())")
+                ->execute(['email' => $registerKey, 'ip' => $ip]);
+        }
+    } catch (PDOException $e) {
+        error_log('register rate limit: ' . $e->getMessage());
+        $rateLimited = ($e->getCode() !== '42S02');
+    }
+    if ($rateLimited) {
+        $errors[] = 'Troppe registrazioni da questo indirizzo IP. Riprova più tardi.';
+    }
+
     $name = trim($_POST['name'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
@@ -27,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     if (strlen($password) < 8) $errors[] = 'La password deve contenere almeno 8 caratteri.';
     if ($password !== $password_confirm) $errors[] = 'Le password non coincidono.';
 
-    if (empty($errors)) {
+    if (empty($errors) && !$rateLimited) {
         $userId = register_user([
             'name' => $name,
             'email' => $email,
@@ -62,7 +84,7 @@ include __DIR__ . '/includes/header.php';
         <?php echo csrf_field(); ?>
         <div class="mb-3">
             <label for="name" class="form-label">Nome completo</label>
-            <input type="text" class="form-control" id="name" name="name" required value="<?php echo htmlspecialchars($_POST['name'] ?? ''); ?>">
+            <input type="text" class="form-control" id="name" name="name" required maxlength="150" value="<?php echo htmlspecialchars($_POST['name'] ?? ''); ?>">
         </div>
         <div class="mb-3">
             <label for="email" class="form-label">Email</label>
@@ -70,11 +92,11 @@ include __DIR__ . '/includes/header.php';
         </div>
         <div class="mb-3">
             <label for="phone" class="form-label">Telefono</label>
-            <input type="text" class="form-control" id="phone" name="phone" value="<?php echo htmlspecialchars($_POST['phone'] ?? ''); ?>">
+            <input type="text" class="form-control" id="phone" name="phone" maxlength="50" value="<?php echo htmlspecialchars($_POST['phone'] ?? ''); ?>">
         </div>
         <div class="mb-3">
             <label for="fiscal_code" class="form-label">Codice fiscale</label>
-            <input type="text" class="form-control" id="fiscal_code" name="fiscal_code" value="<?php echo htmlspecialchars($_POST['fiscal_code'] ?? ''); ?>">
+            <input type="text" class="form-control" id="fiscal_code" name="fiscal_code" maxlength="32" value="<?php echo htmlspecialchars($_POST['fiscal_code'] ?? ''); ?>">
         </div>
         <div class="mb-3">
             <label for="password" class="form-label">Password</label>

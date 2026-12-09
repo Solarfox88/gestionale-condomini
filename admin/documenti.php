@@ -35,10 +35,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         }
         if ($cid > 0 && $titolo !== '') {
             require_condominio_access($cid);
-            // L'unita selezionata deve appartenere al condominio indicato
+            // L'unita selezionata deve esistere, appartenere al condominio
+            // indicato e non essere soft-deleted
             $unitaOk = true;
             if ($unitaId !== null) {
-                $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid");
+                $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid AND deleted_at IS NULL");
                 $stmtChk->execute(['uid' => $unitaId, 'cid' => $cid]);
                 $unitaOk = (int)$stmtChk->fetchColumn() > 0;
             }
@@ -78,13 +79,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
                 $msg = 'Documento non trovato.';
             } else {
                 require_condominio_access((int)$doc['condominio_id']);
-                // L'unita selezionata deve appartenere al condominio del documento
+                // L'unita selezionata deve appartenere al condominio del
+                // documento e non essere soft-deleted: un'unita non valida
+                // produce errore esplicito (niente azzeramento silenzioso)
+                $unitaOk = true;
                 if ($unitaId !== null) {
-                    $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid");
+                    $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid AND deleted_at IS NULL");
                     $stmtChk->execute(['uid' => $unitaId, 'cid' => (int)$doc['condominio_id']]);
-                    if ((int)$stmtChk->fetchColumn() === 0) $unitaId = null;
+                    $unitaOk = (int)$stmtChk->fetchColumn() > 0;
                 }
-                if (update_documento($id, ['titolo' => $titolo, 'categoria' => $categoria, 'visibility' => $visibility, 'unita_id' => $unitaId])) {
+                if (!$unitaOk) {
+                    $msg = 'Unita non valida per il condominio del documento.';
+                } elseif (update_documento($id, ['titolo' => $titolo, 'categoria' => $categoria, 'visibility' => $visibility, 'unita_id' => $unitaId])) {
                     audit_log('update', 'documenti', $id, $titolo);
                     $msg = 'Documento aggiornato.';
                     $editId = 0;
@@ -163,7 +169,7 @@ include __DIR__ . '/../includes/header.php';
     <div class="alert alert-info"><?php echo htmlspecialchars($msg); ?></div>
 <?php endif; ?>
 
-<?php if ($editDoc): ?>
+<?php if ($editDoc && user_can('documenti', 'scrittura')): ?>
 <div class="card mb-4">
 <div class="card-header"><strong>Modifica documento #<?php echo (int)$editDoc['id']; ?> — <?php echo h($editDoc['condominio_nome']); ?></strong></div>
 <div class="card-body">
@@ -260,14 +266,17 @@ include __DIR__ . '/../includes/header.php';
             <?php if ($showDeleted): ?><td><?php echo htmlspecialchars($doc['deleted_at'] ?? ''); ?></td><?php endif; ?>
             <td>
                 <?php if ($showDeleted): ?>
+                    <?php if (user_can('documenti', 'scrittura')): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="restore">
                         <input type="hidden" name="id" value="<?php echo (int)$doc['id']; ?>">
                         <button type="submit" class="btn btn-sm btn-success">Ripristina</button>
                     </form>
+                    <?php endif; ?>
                 <?php else: ?>
                     <a href="<?php echo url('/documenti_download.php?id=' . (int)$doc['id']); ?>" class="btn btn-sm btn-primary">Scarica</a>
+                    <?php if (user_can('documenti', 'scrittura')): ?>
                     <a href="?edit=<?php echo (int)$doc['id']; ?><?php echo $condominioFilter ? '&condominio_id=' . (int)$condominioFilter : ''; ?>" class="btn btn-sm btn-secondary">Modifica</a>
                     <form method="post" class="d-inline" onsubmit="return confirm('Eliminare questo documento?');">
                         <?php echo csrf_field(); ?>
@@ -275,6 +284,7 @@ include __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="id" value="<?php echo (int)$doc['id']; ?>">
                         <button type="submit" class="btn btn-sm btn-danger">Elimina</button>
                     </form>
+                    <?php endif; ?>
                 <?php endif; ?>
             </td>
         </tr>
@@ -285,6 +295,7 @@ include __DIR__ . '/../includes/header.php';
     </tbody>
 </table>
 
+<?php if (user_can('documenti', 'scrittura')): ?>
 <h4>Carica nuovo documento</h4>
 <form method="post" enctype="multipart/form-data">
     <?php echo csrf_field(); ?>
@@ -336,5 +347,6 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <button type="submit" class="btn btn-primary">Carica</button>
 </form>
+<?php endif; ?>
 
 <?php include __DIR__ . '/../includes/footer.php';

@@ -43,8 +43,8 @@ include __DIR__ . '/../includes/header.php';
 <form method="get" class="mb-3">
     <div class="row g-2 align-items-end">
         <div class="col-md-4">
-            <label class="form-label">Filtro per condominio</label>
-            <select name="condominio_id" class="form-select" onchange="this.form.submit()">
+            <label class="form-label" for="filtro_condominio">Filtro per condominio</label>
+            <select name="condominio_id" id="filtro_condominio" class="form-select" onchange="this.form.submit()">
                 <option value="">Tutti</option>
                 <?php foreach ($condomini as $c): ?>
                     <option value="<?php echo (int)$c['id']; ?>" <?php echo $condominioFilter == $c['id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($c['nome']); ?></option>
@@ -56,6 +56,7 @@ include __DIR__ . '/../includes/header.php';
 
 <div class="row">
     <div class="col-md-8">
+        <div class="table-responsive">
         <table class="table table-bordered table-striped">
             <thead>
                 <tr>
@@ -84,14 +85,16 @@ include __DIR__ . '/../includes/header.php';
                 <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
     </div>
     <div class="col-md-4">
+        <?php if (user_can('unita', 'scrittura')): ?>
         <h4>Nuova Unita</h4>
         <form method="post">
             <?php echo csrf_field(); ?>
             <div class="mb-2">
-                <label class="form-label">Condominio*</label>
-                <select name="condominio_id" class="form-select" required>
+                <label class="form-label" for="nuova_unita_condominio">Condominio*</label>
+                <select name="condominio_id" id="nuova_unita_condominio" class="form-select" required>
                     <option value="">Seleziona...</option>
                     <?php foreach ($condomini as $c): ?>
                         <option value="<?php echo (int)$c['id']; ?>"><?php echo htmlspecialchars($c['nome']); ?></option>
@@ -99,16 +102,16 @@ include __DIR__ . '/../includes/header.php';
                 </select>
             </div>
             <div class="mb-2">
-                <label class="form-label">Scala</label>
-                <input type="text" class="form-control" name="scala">
+                <label class="form-label" for="nuova_unita_scala">Scala</label>
+                <input type="text" class="form-control" id="nuova_unita_scala" name="scala">
             </div>
             <div class="mb-2">
-                <label class="form-label">Piano</label>
-                <input type="text" class="form-control" name="piano">
+                <label class="form-label" for="nuova_unita_piano">Piano</label>
+                <input type="text" class="form-control" id="nuova_unita_piano" name="piano">
             </div>
             <div class="mb-2">
-                <label class="form-label">Interno</label>
-                <input type="text" class="form-control" name="interno">
+                <label class="form-label" for="nuova_unita_interno">Interno</label>
+                <input type="text" class="form-control" id="nuova_unita_interno" name="interno">
             </div>
             <div class="mb-2">
                 <label class="form-label">Subalterno</label>
@@ -140,6 +143,9 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <button type="submit" class="btn btn-primary">Crea</button>
         </form>
+        <?php else: ?>
+        <div class="alert alert-secondary">Permesso di sola lettura: non puoi creare nuove unita.</div>
+        <?php endif; ?>
     </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php';

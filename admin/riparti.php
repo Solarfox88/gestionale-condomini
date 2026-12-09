@@ -82,7 +82,7 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo stato_badge($r['stato']); ?></td>
     <td>
         <a href="<?php echo url('/admin/riparto-detail.php?id=' . (int)$r['id']); ?>" class="btn btn-sm btn-outline-primary">Dettaglio</a>
-        <?php if ($r['stato'] === 'bozza'): ?>
+        <?php if (user_can('movimenti', 'scrittura') && $r['stato'] === 'bozza'): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?');">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="azione" value="elimina">
@@ -100,6 +100,7 @@ include __DIR__ . '/../includes/header.php';
 </table>
 </div>
 
+<?php if (user_can('movimenti', 'scrittura')): ?>
 <h4>Nuovo riparto</h4>
 <form method="post" class="row g-2">
 <?php echo csrf_field(); ?>
@@ -186,4 +187,5 @@ document.getElementById('sel-tipo-mill').addEventListener('change', function() {
     document.getElementById('div-tab-pers').style.display = this.value === 'personalizzato' ? '' : 'none';
 });
 </script>
+<?php endif; ?>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

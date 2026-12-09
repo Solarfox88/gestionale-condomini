@@ -15,6 +15,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         header('Location: dashboard.php?msg=errore');
         exit;
     }
+    // Se indicata, l'unita deve appartenere al condominio selezionato
+    $unitaId = (int)($_POST['unita_id'] ?? 0);
+    if ($unitaId > 0) {
+        $stmtU = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid AND deleted_at IS NULL");
+        $stmtU->execute(['uid' => $unitaId, 'cid' => $cid]);
+        if (!(int)$stmtU->fetchColumn()) {
+            header('Location: dashboard.php?msg=errore');
+            exit;
+        }
+    }
     $id = Tickets::create($_POST, (int)$_SESSION['user']['id']);
     if ($id) {
         audit_log('create', 'ticket', (int)$id, 'condomino');

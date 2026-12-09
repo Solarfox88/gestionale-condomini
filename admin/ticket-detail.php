@@ -4,11 +4,16 @@ require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Tickets.php';
 require_once __DIR__ . '/../app/Persone.php';
+require_once __DIR__ . '/../app/Ruoli.php';
 require_login();
 require_admin();
 require_permission('ticket', 'lettura');
 
+$isFornitore = (($_SESSION['user']['role'] ?? '') === 'fornitore')
+    || Ruoli::getUserRoleSlug((int)($_SESSION['user']['id'] ?? 0)) === 'fornitore';
+
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+// Tickets::find() applica il filtro fornitore: ticket non assegnati -> null
 $ticket = Tickets::find($id);
 if (!$ticket) { http_response_code(404); echo 'Ticket non trovato.'; exit; }
 require_condominio_access((int)$ticket['condominio_id']);
@@ -23,8 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $ticket = Tickets::find($id);
         audit_log('update', 'ticket', $id, 'stato=' . ($_POST['stato'] ?? ''));
     } elseif ($azione === 'messaggio') {
-        $interno = isset($_POST['interno']) && $_POST['interno'] === '1';
-        Tickets::addMessaggio($id, (int)$_SESSION['user']['id'], $_POST['messaggio'], $interno);
+        // i fornitori non possono pubblicare note interne
+        $interno = !$isFornitore && isset($_POST['interno']) && $_POST['interno'] === '1';
+        Tickets::addMessaggio($id, (int)$_SESSION['user']['id'], $_POST['messaggio'] ?? '', $interno);
         $msg = 'Messaggio aggiunto.';
     } elseif ($azione === 'elimina') {
         Tickets::delete($id);
@@ -34,6 +40,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 }
 
 $messaggi = Tickets::getMessaggi($id);
+// le note interne non sono visibili ai fornitori
+if ($isFornitore) {
+    $messaggi = array_values(array_filter($messaggi, fn($m) => !$m['interno']));
+}
 $persone = get_persone();
 $stati = ['aperto','preso_in_carico','in_attesa','in_lavorazione','risolto','chiuso','respinto'];
 include __DIR__ . '/../includes/header.php';
@@ -106,10 +116,12 @@ include __DIR__ . '/../includes/header.php';
     <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="messaggio">
         <div class="mb-2"><textarea name="messaggio" class="form-control" rows="3" required placeholder="Scrivi messaggio..."></textarea></div>
+        <?php if (!$isFornitore): ?>
         <div class="form-check mb-2">
             <input class="form-check-input" type="checkbox" name="interno" value="1" id="notaInterna">
             <label class="form-check-label" for="notaInterna">Nota interna (non visibile al condomino)</label>
         </div>
+        <?php endif; ?>
         <button class="btn btn-primary">Invia</button>
     </form>
     <?php endif; ?>

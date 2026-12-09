@@ -16,7 +16,7 @@ if ($condominioId) require_condominio_access($condominioId);
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? 'salva_standard';
-    $condominioId = (int)$_POST['condominio_id'];
+    $condominioId = (int)($_POST['condominio_id'] ?? 0);
     if ($condominioId) require_condominio_access($condominioId);
 
     if ($azione === 'salva_standard') {
@@ -25,6 +25,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $millScale = $_POST['millesimi_scale'] ?? [];
         $millAscensore = $_POST['millesimi_ascensore'] ?? [];
         $millRiscaldamento = $_POST['millesimi_riscaldamento'] ?? [];
+        // Validazione: la tabella proprieta deve sempre totalizzare 1000
+        // (tolleranza 0.01); le altre tabelle devono totalizzare 1000 solo
+        // se valorizzate (una tabella tutta a zero = non utilizzata).
+        $somme = [
+            'proprieta' => array_sum(array_map('floatval', (array)$millProprieta)),
+            'scale' => array_sum(array_map('floatval', (array)$millScale)),
+            'ascensore' => array_sum(array_map('floatval', (array)$millAscensore)),
+            'riscaldamento' => array_sum(array_map('floatval', (array)$millRiscaldamento)),
+        ];
+        $sommaErr = [];
+        foreach ($somme as $nomeTab => $somma) {
+            $inUso = $nomeTab === 'proprieta' || $somma > 0.01;
+            if ($inUso && abs($somma - 1000) > 0.01) $sommaErr[] = $nomeTab;
+        }
+        if ($sommaErr) {
+            $msg = 'Errore: la somma dei millesimi (' . implode(', ', $sommaErr) . ') deve essere 1000.';
+        } else {
         $ok = true;
         foreach ($unitaIds as $i => $uid) {
             $unita = get_unita_singola((int)$uid);
@@ -39,24 +56,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             if (!update_unita((int)$uid, $data)) $ok = false;
         }
         $msg = $ok ? 'Millesimi aggiornati.' : 'Errore.';
+        }
     } elseif ($azione === 'crea_tabella') {
-        $nome = trim($_POST['nome_tabella'] ?? '');
-        $desc = trim($_POST['desc_tabella'] ?? '');
-        if ($nome) {
+        $nome = trim((string)($_POST['nome_tabella'] ?? ''));
+        $desc = trim((string)($_POST['desc_tabella'] ?? ''));
+        if ($nome !== '') {
             Riparti::createTabella($condominioId, $nome, $desc);
             $msg = 'Tabella personalizzata creata.';
+        } else {
+            $msg = 'Errore: il nome della tabella e obbligatorio.';
         }
     } elseif ($azione === 'elimina_tabella') {
         // La tabella deve appartenere al condominio indicato nel POST
-        $tab = Riparti::findTabella((int)$_POST['tabella_id']);
+        $tab = Riparti::findTabella((int)($_POST['tabella_id'] ?? 0));
         if ($tab && (int)$tab['condominio_id'] === $condominioId) {
-            Riparti::deleteTabella((int)$_POST['tabella_id']);
+            Riparti::deleteTabella((int)($_POST['tabella_id'] ?? 0));
             $msg = 'Tabella eliminata.';
         } else {
             $msg = 'Tabella non trovata per questo condominio.';
         }
     } elseif ($azione === 'salva_personalizzata') {
-        $tabellaId = (int)$_POST['tabella_id'];
+        $tabellaId = (int)($_POST['tabella_id'] ?? 0);
         $tab = Riparti::findTabella($tabellaId);
         if (!$tab || (int)$tab['condominio_id'] !== $condominioId) {
             $msg = 'Tabella non trovata per questo condominio.';
@@ -86,6 +106,7 @@ $condomini = get_condomini();
 $unita = $condominioId ? get_unita($condominioId) : [];
 $riepilogo = $condominioId ? Riparti::riepilogoMillesimi($condominioId) : [];
 $tabellePersonalizzate = $condominioId ? Riparti::tabelleMillesimali($condominioId) : [];
+$canWrite = user_can('movimenti', 'scrittura');
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Tabelle millesimali</h2>
@@ -146,10 +167,10 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo h($u['interno'] ?? ''); ?></td>
     <td><?php echo h($u['descrizione'] ?? ''); ?></td>
     <td><input type="hidden" name="unita_id[]" value="<?php echo (int)$u['id']; ?>">
-        <input type="number" step="0.0001" name="millesimi_proprieta[]" class="form-control form-control-sm text-end mill-prop" value="<?php echo (float)$u['millesimi_proprieta']; ?>"></td>
-    <td><input type="number" step="0.0001" name="millesimi_scale[]" class="form-control form-control-sm text-end mill-scale" value="<?php echo (float)$u['millesimi_scale']; ?>"></td>
-    <td><input type="number" step="0.0001" name="millesimi_ascensore[]" class="form-control form-control-sm text-end mill-asc" value="<?php echo (float)$u['millesimi_ascensore']; ?>"></td>
-    <td><input type="number" step="0.0001" name="millesimi_riscaldamento[]" class="form-control form-control-sm text-end mill-risc" value="<?php echo (float)$u['millesimi_riscaldamento']; ?>"></td>
+        <input type="number" step="0.0001" name="millesimi_proprieta[]" class="form-control form-control-sm text-end mill-prop" value="<?php echo (float)$u['millesimi_proprieta']; ?>"<?php echo $canWrite ? '' : ' disabled'; ?>></td>
+    <td><input type="number" step="0.0001" name="millesimi_scale[]" class="form-control form-control-sm text-end mill-scale" value="<?php echo (float)$u['millesimi_scale']; ?>"<?php echo $canWrite ? '' : ' disabled'; ?>></td>
+    <td><input type="number" step="0.0001" name="millesimi_ascensore[]" class="form-control form-control-sm text-end mill-asc" value="<?php echo (float)$u['millesimi_ascensore']; ?>"<?php echo $canWrite ? '' : ' disabled'; ?>></td>
+    <td><input type="number" step="0.0001" name="millesimi_riscaldamento[]" class="form-control form-control-sm text-end mill-risc" value="<?php echo (float)$u['millesimi_riscaldamento']; ?>"<?php echo $canWrite ? '' : ' disabled'; ?>></td>
 </tr>
 <?php endforeach; ?>
 </tbody>
@@ -163,7 +184,7 @@ include __DIR__ . '/../includes/header.php';
 </tr>
 </tfoot>
 </table>
-<button class="btn btn-primary">Salva millesimi</button>
+<?php if ($canWrite): ?><button class="btn btn-primary">Salva millesimi</button><?php else: ?><p class="text-muted">Sola lettura.</p><?php endif; ?>
 </form>
 
 <script>
@@ -184,6 +205,7 @@ calcTotali();
 <div class="tab-pane fade" id="tab-personalizzate">
 <div class="row">
 <div class="col-md-4">
+<?php if ($canWrite): ?>
 <h5>Crea nuova tabella</h5>
 <form method="post" class="mb-3">
     <?php echo csrf_field(); ?>
@@ -193,6 +215,7 @@ calcTotali();
     <div class="mb-2"><input name="desc_tabella" class="form-control" placeholder="Descrizione (opzionale)"></div>
     <button class="btn btn-success btn-sm">Crea tabella</button>
 </form>
+<?php endif; ?>
 </div>
 <div class="col-md-8">
 <?php if (empty($tabellePersonalizzate)): ?>
@@ -209,10 +232,12 @@ calcTotali();
     <strong><?php echo h($tab['nome']); ?></strong>
     <span>
         Totale: <strong class="<?php echo abs($totTab - 1000) < 0.01 ? 'text-success' : 'text-danger'; ?>"><?php echo number_format($totTab, 4, ',', '.'); ?></strong>
+        <?php if ($canWrite): ?>
         <form method="post" class="d-inline ms-2" onsubmit="return confirm('Eliminare questa tabella?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina_tabella"><input type="hidden" name="condominio_id" value="<?php echo (int)$condominioId; ?>"><input type="hidden" name="tabella_id" value="<?php echo (int)$tab['id']; ?>">
             <button class="btn btn-outline-danger btn-sm">&times;</button>
         </form>
+        <?php endif; ?>
     </span>
 </div>
 <div class="card-body">
@@ -232,13 +257,13 @@ calcTotali();
         <td><?php echo h($u['interno'] ?? ''); ?></td>
         <td>
             <input type="hidden" name="unita_id[]" value="<?php echo (int)$u['id']; ?>">
-            <input type="number" step="0.0001" name="valore[]" class="form-control form-control-sm text-end" value="<?php echo $valoriMap[(int)$u['id']] ?? 0; ?>">
+            <input type="number" step="0.0001" name="valore[]" class="form-control form-control-sm text-end" value="<?php echo $valoriMap[(int)$u['id']] ?? 0; ?>"<?php echo $canWrite ? '' : ' disabled'; ?>>
         </td>
     </tr>
     <?php endforeach; ?>
     </tbody>
     </table>
-    <button class="btn btn-primary btn-sm">Salva</button>
+    <?php if ($canWrite): ?><button class="btn btn-primary btn-sm">Salva</button><?php endif; ?>
 </form>
 </div>
 </div>

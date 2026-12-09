@@ -49,6 +49,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $hash = password_hash($password, PASSWORD_DEFAULT);
         $upd = $pdo->prepare("UPDATE users SET password_hash = :hash, updated_at = NOW() WHERE email = :email");
         $upd->execute(['hash' => $hash, 'email' => $resetRow['email']]);
+        // Invalida tutte le sessioni esistenti dell'utente (fail-safe se la
+        // colonna session_version non e' ancora stata migrata)
+        try {
+            $pdo->prepare("UPDATE users SET session_version = session_version + 1 WHERE email = :email")
+                ->execute(['email' => $resetRow['email']]);
+        } catch (PDOException $e) {
+        }
         $pdo->prepare("UPDATE password_resets SET used_at = NOW() WHERE id = :id")
             ->execute(['id' => $resetRow['id']]);
         $uid = $pdo->prepare("SELECT id FROM users WHERE email = :email");

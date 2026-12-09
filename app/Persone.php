@@ -1,19 +1,31 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/Helpers.php';
 
 function get_persone(): array
 {
     global $pdo;
     $tenantIds = get_tenant_condomini_ids();
-    if ($tenantIds !== null && count($tenantIds) > 0) {
-        $placeholders = implode(',', array_fill(0, count($tenantIds), '?'));
-        $stmt = $pdo->prepare("SELECT DISTINCT p.* FROM persone p
-            JOIN unita_persone up ON up.persona_id = p.id
-            JOIN unita_immobiliari u ON u.id = up.unita_id
-            WHERE u.condominio_id IN ($placeholders) AND p.deleted_at IS NULL ORDER BY p.cognome ASC, p.nome ASC");
-        $stmt->execute(array_values($tenantIds));
-    } elseif ($tenantIds !== null && count($tenantIds) === 0) {
-        return [];
+    if ($tenantIds !== null) {
+        // Tenant: persone collegate a condomini dello studio, fornitori di
+        // ritenute dello studio, oppure orfane (non collegate ad alcun
+        // condominio; include i fornitori_fiscale appena creati, ancora
+        // senza unita/ritenute). Stessa logica di admin/persone.php.
+        $orphanCond = "NOT EXISTS (SELECT 1 FROM unita_persone up2 JOIN unita_immobiliari ui2 ON ui2.id = up2.unita_id WHERE up2.persona_id = p.id)
+                       AND NOT EXISTS (SELECT 1 FROM ritenute r2 WHERE r2.fornitore_id = p.id)";
+        if (count($tenantIds) > 0) {
+            $placeholders = implode(',', array_fill(0, count($tenantIds), '?'));
+            $stmt = $pdo->prepare("SELECT p.* FROM persone p
+                WHERE p.deleted_at IS NULL AND (
+                    EXISTS (SELECT 1 FROM unita_persone up JOIN unita_immobiliari u ON u.id = up.unita_id WHERE up.persona_id = p.id AND u.condominio_id IN ($placeholders))
+                    OR EXISTS (SELECT 1 FROM ritenute r WHERE r.fornitore_id = p.id AND r.condominio_id IN ($placeholders))
+                    OR ($orphanCond)
+                ) ORDER BY p.cognome ASC, p.nome ASC");
+            $stmt->execute(array_merge(array_values($tenantIds), array_values($tenantIds)));
+        } else {
+            // Studio senza condomini: restano raggiungibili solo le orfane
+            $stmt = $pdo->query("SELECT p.* FROM persone p WHERE p.deleted_at IS NULL AND $orphanCond ORDER BY p.cognome ASC, p.nome ASC");
+        }
     } else {
         $stmt = $pdo->query("SELECT * FROM persone WHERE deleted_at IS NULL ORDER BY cognome ASC, nome ASC");
     }
