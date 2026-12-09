@@ -10,7 +10,7 @@ require_permission('stampe', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $riparto = Riparti::find($id);
-if (!$riparto) { echo 'Riparto non trovato.'; exit; }
+if (!$riparto) { http_response_code(404); echo 'Riparto non trovato.'; exit; }
 require_condominio_access((int)$riparto['condominio_id']);
 $cond = get_condominio((int)$riparto['condominio_id']);
 $dettaglio = Riparti::getDettaglio($id);

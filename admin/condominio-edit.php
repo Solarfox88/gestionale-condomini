@@ -11,7 +11,7 @@ require_permission('condomini', 'scrittura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $condominio = get_condominio($id);
 if (!$condominio) {
-    echo 'Condominio non trovato.';
+    http_response_code(404); echo 'Condominio non trovato.';
     exit;
 }
 require_condominio_access($id);

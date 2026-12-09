@@ -18,7 +18,7 @@ require_permission('condomini', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $cond = get_condominio($id);
-if (!$cond) { echo 'Condominio non trovato.'; exit; }
+if (!$cond) { http_response_code(404); echo 'Condominio non trovato.'; exit; }
 require_condominio_access($id);
 
 $unitaList = get_unita($id);

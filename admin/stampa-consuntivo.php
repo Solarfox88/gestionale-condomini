@@ -12,7 +12,7 @@ require_permission('stampe', 'lettura');
 $esercizioId = isset($_GET['esercizio_id']) ? (int)$_GET['esercizio_id'] : 0;
 if ($esercizioId <= 0) { echo 'Specificare esercizio_id.'; exit; }
 $esercizio = Esercizi::find($esercizioId);
-if (!$esercizio) { echo 'Esercizio non trovato.'; exit; }
+if (!$esercizio) { http_response_code(404); echo 'Esercizio non trovato.'; exit; }
 require_condominio_access((int)$esercizio['condominio_id']);
 $cond = get_condominio((int)$esercizio['condominio_id']);
 

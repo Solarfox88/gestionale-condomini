@@ -10,7 +10,7 @@ require_permission('ticket', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $ticket = Tickets::find($id);
-if (!$ticket) { echo 'Ticket non trovato.'; exit; }
+if (!$ticket) { http_response_code(404); echo 'Ticket non trovato.'; exit; }
 require_condominio_access((int)$ticket['condominio_id']);
 
 $msg = '';

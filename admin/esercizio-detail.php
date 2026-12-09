@@ -11,7 +11,7 @@ require_permission('esercizi', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $esercizio = Esercizi::find($id);
-if (!$esercizio) { echo 'Esercizio non trovato.'; exit; }
+if (!$esercizio) { http_response_code(404); echo 'Esercizio non trovato.'; exit; }
 require_condominio_access((int)$esercizio['condominio_id']);
 
 $isChiuso = ($esercizio['stato'] === 'chiuso');

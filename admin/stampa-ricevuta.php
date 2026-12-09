@@ -23,7 +23,7 @@ $stmtPg = $pdo->prepare("SELECT pg.*, r.descrizione AS rata_desc, r.importo AS r
     WHERE pg.id = :id AND pg.deleted_at IS NULL");
 $stmtPg->execute(['id' => $pagamentoId]);
 $pg = $stmtPg->fetch(PDO::FETCH_ASSOC);
-if (!$pg) { echo 'Pagamento non trovato.'; exit; }
+if (!$pg) { http_response_code(404); echo 'Pagamento non trovato.'; exit; }
 require_condominio_access((int)$pg['condominio_id']);
 
 $cond = get_condominio((int)$pg['condominio_id']);
