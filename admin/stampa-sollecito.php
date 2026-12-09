@@ -31,7 +31,7 @@ if ($unitaId > 0) {
 
 if ($condId <= 0) { echo 'Specificare condominio_id o unita_id.'; exit; }
 $cond = get_condominio($condId);
-if (!$cond) { echo 'Condominio non trovato.'; exit; }
+if (!$cond) { http_response_code(404); echo 'Condominio non trovato.'; exit; }
 require_condominio_access($condId);
 
 $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,

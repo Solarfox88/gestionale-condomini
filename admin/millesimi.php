@@ -28,7 +28,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $ok = true;
         foreach ($unitaIds as $i => $uid) {
             $unita = get_unita_singola((int)$uid);
-            if (!$unita) continue;
+            // Solo unita del condominio selezionato (anti-IDOR su unita_id[])
+            if (!$unita || (int)$unita['condominio_id'] !== $condominioId) continue;
             $data = array_merge($unita, [
                 'millesimi_proprieta' => (float)($millProprieta[$i] ?? 0),
                 'millesimi_scale' => (float)($millScale[$i] ?? 0),
@@ -46,16 +47,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Tabella personalizzata creata.';
         }
     } elseif ($azione === 'elimina_tabella') {
-        Riparti::deleteTabella((int)$_POST['tabella_id']);
-        $msg = 'Tabella eliminata.';
+        // La tabella deve appartenere al condominio indicato nel POST
+        $tab = Riparti::findTabella((int)$_POST['tabella_id']);
+        if ($tab && (int)$tab['condominio_id'] === $condominioId) {
+            Riparti::deleteTabella((int)$_POST['tabella_id']);
+            $msg = 'Tabella eliminata.';
+        } else {
+            $msg = 'Tabella non trovata per questo condominio.';
+        }
     } elseif ($azione === 'salva_personalizzata') {
         $tabellaId = (int)$_POST['tabella_id'];
-        $unitaIds = $_POST['unita_id'] ?? [];
-        $valori = $_POST['valore'] ?? [];
+        $tab = Riparti::findTabella($tabellaId);
+        if (!$tab || (int)$tab['condominio_id'] !== $condominioId) {
+            $msg = 'Tabella non trovata per questo condominio.';
+        } else {
+        // Solo coppie unita/valore con unita del condominio della tabella
+        $unitaIdsRaw = (array)($_POST['unita_id'] ?? []);
+        $valoriRaw = (array)($_POST['valore'] ?? []);
+        $unitaIds = [];
+        $valori = [];
+        foreach ($unitaIdsRaw as $i => $uid) {
+            $u = get_unita_singola((int)$uid);
+            if ($u && (int)$u['condominio_id'] === $condominioId) {
+                $unitaIds[] = (int)$uid;
+                $valori[] = $valoriRaw[$i] ?? 0;
+            }
+        }
         if (Riparti::salvaMillesimiPersonalizzati($tabellaId, $unitaIds, $valori)) {
             $msg = 'Millesimi personalizzati salvati.';
         } else {
             $msg = 'Errore nel salvataggio.';
+        }
         }
     }
 }

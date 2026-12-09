@@ -10,7 +10,7 @@ require_permission('ticket', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $ticket = Tickets::find($id);
-if (!$ticket) { echo 'Ticket non trovato.'; exit; }
+if (!$ticket) { http_response_code(404); echo 'Ticket non trovato.'; exit; }
 require_condominio_access((int)$ticket['condominio_id']);
 
 $msg = '';
@@ -41,10 +41,12 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2>Ticket #<?php echo $id; ?> - <?php echo h($ticket['titolo']); ?></h2>
     <div>
+        <?php if (user_can('ticket', 'scrittura')): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina">
             <button class="btn btn-danger btn-sm">Elimina</button>
         </form>
+        <?php endif; ?>
         <a href="ticket.php" class="btn btn-outline-secondary btn-sm">Indietro</a>
     </div>
 </div>
@@ -63,6 +65,7 @@ include __DIR__ . '/../includes/header.php';
         <p><strong>Aggiornato:</strong> <?php echo h($ticket['updated_at']); ?></p>
     </div></div>
 
+    <?php if (user_can('ticket', 'scrittura')): ?>
     <h5>Aggiorna ticket</h5>
     <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="aggiorna">
@@ -81,6 +84,7 @@ include __DIR__ . '/../includes/header.php';
         </select></div>
         <button class="btn btn-primary">Salva</button>
     </form>
+    <?php endif; ?>
 </div>
 <div class="col-md-8">
     <h4>Descrizione</h4>
@@ -97,6 +101,7 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <?php endforeach; ?>
 
+    <?php if (user_can('ticket', 'scrittura')): ?>
     <h5 class="mt-3">Aggiungi messaggio</h5>
     <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="messaggio">
@@ -107,6 +112,7 @@ include __DIR__ . '/../includes/header.php';
         </div>
         <button class="btn btn-primary">Invia</button>
     </form>
+    <?php endif; ?>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

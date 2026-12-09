@@ -4,6 +4,12 @@ require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_admin();
 require_permission('audit', 'lettura');
+// L'audit log e' un'entita cross-tenant: accesso riservato al super_admin.
+if (!is_super_admin()) {
+    header('HTTP/1.1 403 Forbidden');
+    echo 'Accesso riservato al super admin.';
+    exit;
+}
 global $pdo;
 
 $filterUser = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;

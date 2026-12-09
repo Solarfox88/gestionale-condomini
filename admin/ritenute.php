@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('fiscale', 'scrittura');
     $action = $_POST['action'] ?? '';
     if ($action === 'create') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = RitenuteFiscali::create($_POST);
         if ($id) {
             audit_log('create', 'ritenute', $id, 'Ritenuta creata');

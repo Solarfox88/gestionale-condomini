@@ -7,18 +7,46 @@ require_login();
 require_admin();
 require_permission('fiscale', 'lettura');
 
+global $pdo;
+
+/**
+ * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
+ * se e' collegata (unita_persone) a unita di condomini dello studio,
+ * e' fornitore di ritenute dello studio, oppure non e' collegata ad
+ * alcun condominio (orfana). super_admin/single-studio -> sempre true.
+ */
+function persona_accessible(int $personaId): bool
+{
+    if (is_super_admin()) return true;
+    $ids = get_tenant_condomini_ids();
+    if ($ids === null) return true;
+    if (!$ids) return false;
+    global $pdo;
+    $in = implode(',', array_map('intval', $ids));
+    $pid = (int)$personaId;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
+    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
+    return $anyLink === 0 && $anyRit === 0;
+}
+
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('fiscale', 'scrittura');
     $personaId = (int)($_POST['persona_id'] ?? 0);
-    if ($personaId > 0) {
+    if ($personaId > 0 && persona_accessible($personaId)) {
         FornitoriFiscale::save($personaId, $_POST);
         audit_log('update', 'fornitori_fiscale', $personaId, 'Dati fiscali aggiornati');
         $msg = 'Dati fiscali aggiornati.';
+    } elseif ($personaId > 0) {
+        $msg = 'Persona non accessibile per il tuo studio.';
     }
 }
 
-$fornitori = FornitoriFiscale::fornitori();
+$fornitori = array_values(array_filter(FornitoriFiscale::fornitori(), function ($f) {
+    return persona_accessible((int)$f['id']);
+}));
 
 include __DIR__ . '/../includes/header.php';
 ?>

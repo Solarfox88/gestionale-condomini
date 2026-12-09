@@ -50,6 +50,8 @@ class Movimenti
     public static function create(array $data)
     {
         global $pdo;
+        if ((float)($data['importo'] ?? 0) <= 0) return false;
+        if (!in_array($data['tipo'] ?? '', ['entrata', 'uscita'], true)) return false;
         $stmt = $pdo->prepare('INSERT INTO movimenti (esercizio_id,condominio_id,unita_id,persona_id,categoria_id,tipo,descrizione,importo,data_movimento,metodo_pagamento,riferimento) VALUES (:esercizio_id,:condominio_id,:unita_id,:persona_id,:categoria_id,:tipo,:descrizione,:importo,:data_movimento,:metodo_pagamento,:riferimento)');
         $ok = $stmt->execute([
             'esercizio_id' => (int)$data['esercizio_id'],
@@ -70,6 +72,8 @@ class Movimenti
     public static function update(int $id, array $data): bool
     {
         global $pdo;
+        if ((float)($data['importo'] ?? 0) <= 0) return false;
+        if (!in_array($data['tipo'] ?? '', ['entrata', 'uscita'], true)) return false;
         $stmt = $pdo->prepare('UPDATE movimenti SET esercizio_id=:esercizio_id, condominio_id=:condominio_id, unita_id=:unita_id, persona_id=:persona_id, categoria_id=:categoria_id, tipo=:tipo, descrizione=:descrizione, importo=:importo, data_movimento=:data_movimento, metodo_pagamento=:metodo_pagamento, riferimento=:riferimento WHERE id=:id');
         return $stmt->execute([
             'id' => $id,

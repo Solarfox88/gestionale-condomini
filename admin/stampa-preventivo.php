@@ -11,7 +11,7 @@ require_permission('stampe', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $preventivo = Preventivi::find($id);
-if (!$preventivo) { echo 'Preventivo non trovato.'; exit; }
+if (!$preventivo) { http_response_code(404); echo 'Preventivo non trovato.'; exit; }
 require_condominio_access((int)$preventivo['condominio_id']);
 $voci = Preventivi::voci($id);
 $totali = Preventivi::totali($id);

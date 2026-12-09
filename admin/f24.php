@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('fiscale', 'scrittura');
     $action = $_POST['action'] ?? '';
     if ($action === 'create') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = F24::create($_POST);
         if ($id) {
             audit_log('create', 'f24', $id, 'Prospetto F24 creato');
@@ -129,6 +130,7 @@ include __DIR__ . '/../includes/header.php';
             <option value="">Tutti</option>
             <option value="da_versare" <?php echo ($filters['stato'] ?? '') === 'da_versare' ? 'selected' : ''; ?>>Da versare</option>
             <option value="versato" <?php echo ($filters['stato'] ?? '') === 'versato' ? 'selected' : ''; ?>>Versato</option>
+            <option value="parziale" <?php echo ($filters['stato'] ?? '') === 'parziale' ? 'selected' : ''; ?>>Parziale</option>
         </select>
     </div>
     <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary">Filtra</button></div>

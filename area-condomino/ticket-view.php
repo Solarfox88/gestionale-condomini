@@ -8,7 +8,7 @@ require_login();
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $ticket = Tickets::find($id);
 if (!$ticket || (int)$ticket['aperto_da'] !== (int)$_SESSION['user']['id']) {
-    echo 'Ticket non trovato o non autorizzato.'; exit;
+    http_response_code(404); echo 'Ticket non trovato o non autorizzato.'; exit;
 }
 
 $msg = '';

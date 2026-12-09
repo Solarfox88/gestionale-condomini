@@ -104,9 +104,10 @@ class Preventivi
         return $ok ? $pdo->lastInsertId() : false;
     }
 
-    public static function updateVoce(int $voceId, array $data): bool
+    public static function updateVoce(int $voceId, array $data, ?int $preventivoId = null): bool
     {
         global $pdo;
+        if ($preventivoId !== null && !self::voceAppartiene($voceId, $preventivoId)) return false;
         $stmt = $pdo->prepare('UPDATE preventivo_voci SET categoria_id=:categoria_id, descrizione=:descrizione, tipo=:tipo, importo_previsto=:importo_previsto WHERE id=:id');
         return $stmt->execute([
             'id' => $voceId,
@@ -117,11 +118,23 @@ class Preventivi
         ]);
     }
 
-    public static function deleteVoce(int $voceId): bool
+    public static function deleteVoce(int $voceId, ?int $preventivoId = null): bool
     {
         global $pdo;
+        if ($preventivoId !== null && !self::voceAppartiene($voceId, $preventivoId)) return false;
         $stmt = $pdo->prepare('DELETE FROM preventivo_voci WHERE id=:id');
         return $stmt->execute(['id' => $voceId]);
+    }
+
+    /**
+     * Verifica che una voce appartenga al preventivo indicato (anti-IDOR).
+     */
+    private static function voceAppartiene(int $voceId, int $preventivoId): bool
+    {
+        global $pdo;
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM preventivo_voci WHERE id=:id AND preventivo_id=:pid');
+        $stmt->execute(['id' => $voceId, 'pid' => $preventivoId]);
+        return (int)$stmt->fetchColumn() > 0;
     }
 
     public static function totali(int $preventivoId): array
@@ -142,7 +155,8 @@ class Preventivi
                                FROM preventivi p
                                JOIN condomini c ON c.id=p.condominio_id
                                JOIN esercizi e ON e.id=p.esercizio_id
-                               WHERE p.esercizio_id=:eid LIMIT 1');
+                               WHERE p.esercizio_id=:eid
+                               ORDER BY (p.stato="approvato") DESC, p.created_at DESC LIMIT 1');
         $stmt->execute(['eid' => $esercizioId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;

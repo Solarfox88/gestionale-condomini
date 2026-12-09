@@ -354,7 +354,7 @@ CREATE TABLE IF NOT EXISTS riparti (
     importo_totale DECIMAL(12,2) NOT NULL,
     tipo_spesa ENUM('ordinaria','straordinaria','individuale') NOT NULL DEFAULT 'ordinaria',
     categoria_id INT NULL,
-    scala_filtro VARCHAR(10) NULL,
+    scala_filtro VARCHAR(50) NULL,
     stato ENUM('bozza','calcolato','approvato','rate_generate') NOT NULL DEFAULT 'bozza',
     num_rate TINYINT NOT NULL DEFAULT 1,
     note TEXT NULL,
@@ -470,7 +470,7 @@ CREATE TABLE IF NOT EXISTS comunicazioni (
     FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE,
     assemblea_id INT NULL,
     FOREIGN KEY (template_id) REFERENCES template_comunicazioni(id) ON DELETE SET NULL,
-    FOREIGN KEY (assemblea_id) REFERENCES assemblee(id) ON DELETE SET NULL,
+    CONSTRAINT fk_comunicazioni_assemblea FOREIGN KEY (assemblea_id) REFERENCES assemblee(id) ON DELETE SET NULL,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

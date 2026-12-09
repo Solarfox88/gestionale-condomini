@@ -28,6 +28,7 @@ class Esercizi
     public static function create(array $data)
     {
         global $pdo;
+        if (strtotime($data['data_fine']) < strtotime($data['data_inizio'])) return false;
         $stmt = $pdo->prepare('INSERT INTO esercizi (condominio_id,nome,data_inizio,data_fine,stato) VALUES (:condominio_id,:nome,:data_inizio,:data_fine,:stato)');
         $ok = $stmt->execute([
             'condominio_id' => (int)$data['condominio_id'],
@@ -42,6 +43,7 @@ class Esercizi
     public static function update(int $id, array $data): bool
     {
         global $pdo;
+        if (strtotime($data['data_fine']) < strtotime($data['data_inizio'])) return false;
         $stmt = $pdo->prepare('UPDATE esercizi SET nome=:nome, data_inizio=:data_inizio, data_fine=:data_fine, stato=:stato, updated_at=NOW() WHERE id=:id');
         return $stmt->execute([
             'id' => $id,
@@ -52,9 +54,28 @@ class Esercizi
         ]);
     }
 
+    /**
+     * Elimina un esercizio solo se non ha entita collegate (movimenti, rate,
+     * preventivi, conguagli): le FK sono ON DELETE CASCADE e una delete su un
+     * esercizio con figli distruggerebbe i dati contabili.
+     */
     public static function delete(int $id): bool
     {
         global $pdo;
+        $figli = 0;
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM movimenti WHERE esercizio_id=:id AND deleted_at IS NULL');
+        $stmt->execute(['id' => $id]);
+        $figli += (int)$stmt->fetchColumn();
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM rate WHERE esercizio_id=:id AND deleted_at IS NULL');
+        $stmt->execute(['id' => $id]);
+        $figli += (int)$stmt->fetchColumn();
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM preventivi WHERE esercizio_id=:id');
+        $stmt->execute(['id' => $id]);
+        $figli += (int)$stmt->fetchColumn();
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM conguagli WHERE esercizio_id=:id');
+        $stmt->execute(['id' => $id]);
+        $figli += (int)$stmt->fetchColumn();
+        if ($figli > 0) return false;
         $stmt = $pdo->prepare('DELETE FROM esercizi WHERE id=:id');
         return $stmt->execute(['id' => $id]);
     }
@@ -136,11 +157,14 @@ class Esercizi
         $esercizio = self::find($esercizioId);
         if (!$esercizio) return [];
 
+        // Non si ricalcolano conguagli su un esercizio chiuso.
+        if (self::isChiuso($esercizioId)) return [];
+
         $condId = (int)$esercizio['condominio_id'];
         $riepilogo = self::riepilogo($esercizioId);
         $totaleUscite = (float)$riepilogo['uscite'];
 
-        $stmt = $pdo->prepare("SELECT u.id, u.millesimi_proprieta FROM unita_immobiliari u WHERE u.condominio_id=:cid AND u.status='active'");
+        $stmt = $pdo->prepare("SELECT u.id, u.millesimi_proprieta FROM unita_immobiliari u WHERE u.condominio_id=:cid AND u.status='active' AND u.deleted_at IS NULL");
         $stmt->execute(['cid' => $condId]);
         $unita = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -148,49 +172,67 @@ class Esercizi
         foreach ($unita as $u) $totMillesimi += (float)$u['millesimi_proprieta'];
         if ($totMillesimi <= 0) return [];
 
-        $stmt = $pdo->prepare("DELETE FROM conguagli WHERE esercizio_id=:eid");
-        $stmt->execute(['eid' => $esercizioId]);
-
-        $results = [];
-        $insert = $pdo->prepare("INSERT INTO conguagli (esercizio_id,condominio_id,unita_id,importo_previsto,importo_consuntivo,importo_conguaglio) VALUES (:eid,:cid,:uid,:prev,:cons,:cong)");
-
         // Somma delle rate emesse (non archiviate) per unita nell'esercizio:
         // rappresenta quanto gia addebitato a titolo di preventivo.
-        $stmtAddebitato = $pdo->prepare("SELECT COALESCE(SUM(importo),0) FROM rate WHERE esercizio_id=:eid AND unita_id=:uid AND deleted_at IS NULL");
+        // Sono escluse le rate generate da conguagli precedenti (referenziate
+        // in conguagli.rata_id), altrimenti verrebbero contate due volte.
+        $stmtAddebitato = $pdo->prepare("SELECT COALESCE(SUM(r.importo),0) FROM rate r WHERE r.esercizio_id=:eid AND r.unita_id=:uid AND r.deleted_at IS NULL AND r.id NOT IN (SELECT rata_id FROM conguagli WHERE esercizio_id=:eid2 AND rata_id IS NOT NULL)");
         // Somma dei pagamenti effettivi per unita nell'esercizio (informativo).
         $stmtPag = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0) FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.esercizio_id=:eid AND r.unita_id=:uid AND r.deleted_at IS NULL AND pg.deleted_at IS NULL");
 
-        foreach ($unita as $u) {
-            // Quota spettante a consuntivo: uscite reali ripartite per millesimi.
-            $quota = $totaleUscite * ((float)$u['millesimi_proprieta'] / $totMillesimi);
+        $results = [];
+        $pdo->beginTransaction();
+        try {
+            // Preserva i conguagli gia convertiti in rata (rata_id NOT NULL):
+            // vengono aggiornati invece che cancellati e ricreati.
+            $stmt = $pdo->prepare("DELETE FROM conguagli WHERE esercizio_id=:eid AND rata_id IS NULL");
+            $stmt->execute(['eid' => $esercizioId]);
 
-            $stmtAddebitato->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
-            $addebitato = (float)$stmtAddebitato->fetchColumn();
+            $insert = $pdo->prepare("INSERT INTO conguagli (esercizio_id,condominio_id,unita_id,importo_previsto,importo_consuntivo,importo_conguaglio) VALUES (:eid,:cid,:uid,:prev,:cons,:cong)");
+            $updPres = $pdo->prepare("UPDATE conguagli SET importo_previsto=:prev, importo_consuntivo=:cons, importo_conguaglio=:cong WHERE esercizio_id=:eid AND unita_id=:uid AND rata_id IS NOT NULL");
+            $chkPres = $pdo->prepare("SELECT COUNT(*) FROM conguagli WHERE esercizio_id=:eid AND unita_id=:uid AND rata_id IS NOT NULL");
 
-            $stmtPag->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
-            $pagato = (float)$stmtPag->fetchColumn();
+            foreach ($unita as $u) {
+                // Quota spettante a consuntivo: uscite reali ripartite per millesimi.
+                $quota = $totaleUscite * ((float)$u['millesimi_proprieta'] / $totMillesimi);
 
-            // Conguaglio = quota consuntivo - quanto gia addebitato a preventivo:
-            // positivo = l'unita deve ancora versare; negativo = credito.
-            // Eventuali rate non pagate restano dovute a parte.
-            $conguaglio = round($quota - $addebitato, 2);
+                $stmtAddebitato->execute(['eid' => $esercizioId, 'uid' => $u['id'], 'eid2' => $esercizioId]);
+                $addebitato = (float)$stmtAddebitato->fetchColumn();
 
-            $insert->execute([
-                'eid' => $esercizioId,
-                'cid' => $condId,
-                'uid' => $u['id'],
-                'prev' => round($addebitato, 2),
-                'cons' => round($quota, 2),
-                'cong' => $conguaglio,
-            ]);
+                $stmtPag->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
+                $pagato = (float)$stmtPag->fetchColumn();
 
-            $results[] = [
-                'unita_id' => $u['id'],
-                'quota_spettante' => round($quota, 2),
-                'addebitato' => round($addebitato, 2),
-                'pagato' => $pagato,
-                'conguaglio' => $conguaglio,
-            ];
+                // Conguaglio = quota consuntivo - quanto gia addebitato a preventivo:
+                // positivo = l'unita deve ancora versare; negativo = credito.
+                // Eventuali rate non pagate restano dovute a parte.
+                $conguaglio = round($quota - $addebitato, 2);
+
+                $params = [
+                    'eid' => $esercizioId,
+                    'uid' => $u['id'],
+                    'prev' => round($addebitato, 2),
+                    'cons' => round($quota, 2),
+                    'cong' => $conguaglio,
+                ];
+                $chkPres->execute(['eid' => $esercizioId, 'uid' => $u['id']]);
+                if ((int)$chkPres->fetchColumn() > 0) {
+                    $updPres->execute($params);
+                } else {
+                    $insert->execute($params + ['cid' => $condId]);
+                }
+
+                $results[] = [
+                    'unita_id' => $u['id'],
+                    'quota_spettante' => round($quota, 2),
+                    'addebitato' => round($addebitato, 2),
+                    'pagato' => $pagato,
+                    'conguaglio' => $conguaglio,
+                ];
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            return [];
         }
         return $results;
     }
@@ -214,20 +256,27 @@ class Esercizi
         $insRata = $pdo->prepare('INSERT INTO rate (esercizio_id,condominio_id,unita_id,descrizione,importo,scadenza,stato) VALUES (:eid,:cid,:uid,:desc,:imp,:scad,:stato)');
         $updCong = $pdo->prepare('UPDATE conguagli SET rata_id=:rid WHERE id=:id');
 
-        foreach ($conguagli as $cg) {
-            $desc = 'Conguaglio ' . $esercizio['nome'] . ' - Sc.' . ($cg['scala'] ?? '') . ' P.' . ($cg['piano'] ?? '') . ' Int.' . ($cg['interno'] ?? '');
-            $insRata->execute([
-                'eid' => $esercizioId,
-                'cid' => (int)$cg['condominio_id'],
-                'uid' => (int)$cg['unita_id'],
-                'desc' => $desc,
-                'imp' => (float)$cg['importo_conguaglio'],
-                'scad' => $scadenza,
-                'stato' => 'da_pagare',
-            ]);
-            $rataId = $pdo->lastInsertId();
-            $updCong->execute(['rid' => $rataId, 'id' => $cg['id']]);
-            $count++;
+        $pdo->beginTransaction();
+        try {
+            foreach ($conguagli as $cg) {
+                $desc = 'Conguaglio ' . $esercizio['nome'] . ' - Sc.' . ($cg['scala'] ?? '') . ' P.' . ($cg['piano'] ?? '') . ' Int.' . ($cg['interno'] ?? '');
+                $insRata->execute([
+                    'eid' => $esercizioId,
+                    'cid' => (int)$cg['condominio_id'],
+                    'uid' => (int)$cg['unita_id'],
+                    'desc' => $desc,
+                    'imp' => (float)$cg['importo_conguaglio'],
+                    'scad' => $scadenza,
+                    'stato' => 'da_pagare',
+                ]);
+                $rataId = $pdo->lastInsertId();
+                $updCong->execute(['rid' => $rataId, 'id' => $cg['id']]);
+                $count++;
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            return 0;
         }
         return $count;
     }

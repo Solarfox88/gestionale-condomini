@@ -32,7 +32,7 @@ $rateScadenza = $pdo->query("SELECT COUNT(*) FROM rate r JOIN condomini c ON c.i
 $morositaTot = $pdo->query("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0)),0) FROM rate r JOIN condomini c ON c.id=r.condominio_id WHERE r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')" . $tf)->fetchColumn();
 $saldoMov = $pdo->query("SELECT COALESCE(SUM(CASE WHEN m.tipo='entrata' THEN m.importo ELSE -m.importo END),0) FROM movimenti m JOIN condomini c ON c.id=m.condominio_id WHERE m.deleted_at IS NULL" . $tf)->fetchColumn();
 
-$documentiRecenti = $pdo->query("SELECT d.titolo, d.created_at, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON c.id=d.condominio_id WHERE 1=1" . $tf . " ORDER BY d.created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
+$documentiRecenti = $pdo->query("SELECT d.titolo, d.created_at, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON c.id=d.condominio_id WHERE d.deleted_at IS NULL" . $tf . " ORDER BY d.created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
 $prossimeAssemblee = Assemblee::prossime(20);
 $tenantIds = get_tenant_condomini_ids();
 if ($tenantIds !== null) {

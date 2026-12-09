@@ -11,7 +11,7 @@ require_permission('esercizi', 'lettura');
 
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $esercizio = Esercizi::find($id);
-if (!$esercizio) { echo 'Esercizio non trovato.'; exit; }
+if (!$esercizio) { http_response_code(404); echo 'Esercizio non trovato.'; exit; }
 require_condominio_access((int)$esercizio['condominio_id']);
 
 $isChiuso = ($esercizio['stato'] === 'chiuso');
@@ -48,8 +48,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Impossibile riaprire.';
         }
     } elseif ($azione === 'calcola_conguagli') {
-        $results = Esercizi::calcolaConguagli($id);
-        $msg = count($results) > 0 ? 'Conguagli calcolati per ' . count($results) . ' unita.' : 'Nessun conguaglio calcolato (verificare millesimi).';
+        if ($isChiuso) {
+            $msg = 'Impossibile: l\'esercizio e chiuso. Riaprirlo per ricalcolare i conguagli.';
+        } else {
+            $results = Esercizi::calcolaConguagli($id);
+            $msg = count($results) > 0 ? 'Conguagli calcolati per ' . count($results) . ' unita.' : 'Nessun conguaglio calcolato (verificare millesimi).';
+        }
     } elseif ($azione === 'genera_rate_conguaglio') {
         if ($isChiuso) {
             $msg = 'Impossibile: l\'esercizio e chiuso. Riaprirlo per emettere rate di conguaglio.';
@@ -78,13 +82,13 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2><?php echo h($esercizio['nome']); ?> - <?php echo h($esercizio['condominio_nome']); ?> <?php echo stato_badge($esercizio['stato']); ?></h2>
     <div>
-        <?php if ($esercizio['stato'] === 'aperto'): ?>
+        <?php if (user_can('esercizi', 'scrittura') && $esercizio['stato'] === 'aperto'): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('ATTENZIONE: Chiudendo l\'esercizio, non sara piu possibile modificare movimenti, rate e pagamenti collegati. Continuare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="chiudi">
             <button class="btn btn-warning btn-sm">Chiudi esercizio</button>
         </form>
         <?php endif; ?>
-        <?php if ($isChiuso): ?>
+        <?php if (user_can('esercizi', 'scrittura') && $isChiuso): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Riaprire l\'esercizio? Sara possibile modificare di nuovo movimenti e rate.')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="riapri">
             <button class="btn btn-info btn-sm">Riapri esercizio</button>
@@ -94,7 +98,7 @@ include __DIR__ . '/../includes/header.php';
         <a href="<?php echo url('/admin/preventivo-detail.php?id=' . (int)$preventivo['id']); ?>" class="btn btn-outline-primary btn-sm">Preventivo</a>
         <?php endif; ?>
         <a href="<?php echo url('/admin/consuntivi.php?esercizio_id=' . $id); ?>" class="btn btn-outline-info btn-sm">Consuntivo</a>
-        <?php if (!$isChiuso): ?>
+        <?php if (user_can('esercizi', 'scrittura') && !$isChiuso): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare questo esercizio?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina">
             <button class="btn btn-danger btn-sm">Elimina</button>
@@ -139,7 +143,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="tab-content">
 
 <div class="tab-pane fade show active" id="tab-modifica">
-<?php if (!$isChiuso): ?>
+<?php if (!$isChiuso && user_can('esercizi', 'scrittura')): ?>
 <div class="col-md-6">
 <h4>Modifica esercizio</h4>
 <form method="post">
@@ -161,7 +165,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="alert alert-secondary">
     <p><strong>Nome:</strong> <?php echo h($esercizio['nome']); ?></p>
     <p><strong>Periodo:</strong> <?php echo h($esercizio['data_inizio']); ?> &mdash; <?php echo h($esercizio['data_fine']); ?></p>
-    <p class="mb-0">Per modificare, riaprire l'esercizio.</p>
+    <p class="mb-0"><?php echo $isChiuso ? 'Per modificare, riaprire l\'esercizio.' : 'Sola lettura.'; ?></p>
 </div>
 <?php endif; ?>
 </div>
@@ -185,11 +189,13 @@ include __DIR__ . '/../includes/header.php';
 
 <div class="tab-pane fade" id="tab-conguagli">
 <div class="mb-3">
+    <?php if (user_can('esercizi', 'scrittura') && !$isChiuso): ?>
     <form method="post" class="d-inline">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="calcola_conguagli">
         <button class="btn btn-primary btn-sm" onclick="return confirm('Ricalcolare i conguagli? I dati precedenti saranno sovrascritti.')">Calcola conguagli</button>
     </form>
-    <?php if (count($conguagli) > 0 && !$isChiuso): ?>
+    <?php endif; ?>
+    <?php if (user_can('esercizi', 'scrittura') && count($conguagli) > 0 && !$isChiuso): ?>
     <form method="post" class="d-inline ms-2">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="genera_rate_conguaglio">
         <label class="form-label d-inline ms-2">Scadenza:</label>

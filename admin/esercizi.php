@@ -13,6 +13,7 @@ if ($msg === 'eliminato') $msg = 'Esercizio eliminato.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('esercizi', 'scrittura');
+    require_condominio_access((int)($_POST['condominio_id'] ?? 0));
     $id = Esercizi::create($_POST);
     $msg = $id ? 'Esercizio creato.' : 'Errore nella creazione.';
     if ($id) audit_log('create', 'esercizi', (int)$id);

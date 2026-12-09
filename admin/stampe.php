@@ -95,7 +95,7 @@ include __DIR__ . '/../includes/header.php';
                     <option value="">Seleziona preventivo...</option>
                     <?php
                     global $pdo;
-                    $stmtPrev = $pdo->query("SELECT pv.id, pv.titolo, e.nome AS es_nome FROM preventivi pv JOIN esercizi e ON e.id = pv.esercizio_id ORDER BY pv.id DESC");
+                    $stmtPrev = $pdo->query("SELECT pv.id, pv.titolo, e.nome AS es_nome FROM preventivi pv JOIN esercizi e ON e.id = pv.esercizio_id JOIN condomini c ON c.id = pv.condominio_id WHERE 1=1" . tenant_condomini_filter('c') . " ORDER BY pv.id DESC");
                     foreach ($stmtPrev->fetchAll(PDO::FETCH_ASSOC) as $pv): ?>
                     <option value="<?php echo $pv['id']; ?>"><?php echo h($pv['titolo']); ?> (<?php echo h($pv['es_nome']); ?>)</option>
                     <?php endforeach; ?>
@@ -118,7 +118,7 @@ include __DIR__ . '/../includes/header.php';
                 <select name="esercizio_id" class="form-select form-select-sm" required>
                     <option value="">Seleziona esercizio...</option>
                     <?php
-                    $stmtEs = $pdo->query("SELECT id, nome FROM esercizi ORDER BY data_inizio DESC");
+                    $stmtEs = $pdo->query("SELECT e.id, e.nome FROM esercizi e JOIN condomini c ON c.id = e.condominio_id WHERE 1=1" . tenant_condomini_filter('c') . " ORDER BY e.data_inizio DESC");
                     foreach ($stmtEs->fetchAll(PDO::FETCH_ASSOC) as $es): ?>
                     <option value="<?php echo $es['id']; ?>"><?php echo h($es['nome']); ?></option>
                     <?php endforeach; ?>
@@ -141,7 +141,7 @@ include __DIR__ . '/../includes/header.php';
                 <select name="id" class="form-select form-select-sm" required>
                     <option value="">Seleziona riparto...</option>
                     <?php
-                    $stmtRip = $pdo->query("SELECT rip.id, rip.descrizione, c.nome AS cond_nome FROM riparti rip JOIN condomini c ON c.id = rip.condominio_id ORDER BY rip.id DESC");
+                    $stmtRip = $pdo->query("SELECT rip.id, rip.descrizione, c.nome AS cond_nome FROM riparti rip JOIN condomini c ON c.id = rip.condominio_id WHERE 1=1" . tenant_condomini_filter('c') . " ORDER BY rip.id DESC");
                     foreach ($stmtRip->fetchAll(PDO::FETCH_ASSOC) as $rip): ?>
                     <option value="<?php echo $rip['id']; ?>"><?php echo h($rip['descrizione']); ?> — <?php echo h($rip['cond_nome']); ?></option>
                     <?php endforeach; ?>

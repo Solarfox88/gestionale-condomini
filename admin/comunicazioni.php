@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = Comunicazioni::create(array_merge($_POST, ['created_by' => current_user()['id']]));
         if ($id) {
             $msg = 'Comunicazione creata.';
@@ -50,7 +51,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Errore nella creazione del sollecito.';
         }
     } elseif ($azione === 'elimina') {
-        $ok = Comunicazioni::delete((int)$_POST['comunicazione_id']);
+        $com = Comunicazioni::find((int)$_POST['comunicazione_id']);
+        if ($com) {
+            require_condominio_access((int)$com['condominio_id']);
+        }
+        $ok = $com && Comunicazioni::delete((int)$_POST['comunicazione_id']);
         $msg = $ok ? 'Comunicazione eliminata.' : 'Errore.';
     }
 }

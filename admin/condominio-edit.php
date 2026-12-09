@@ -11,7 +11,7 @@ require_permission('condomini', 'scrittura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $condominio = get_condominio($id);
 if (!$condominio) {
-    echo 'Condominio non trovato.';
+    http_response_code(404); echo 'Condominio non trovato.';
     exit;
 }
 require_condominio_access($id);
@@ -104,6 +104,7 @@ include __DIR__ . '/../includes/header.php';
         <select name="status" class="form-select">
             <option value="active" <?php echo $condominio['status'] === 'active' ? 'selected' : ''; ?>>Attivo</option>
             <option value="inactive" <?php echo $condominio['status'] === 'inactive' ? 'selected' : ''; ?>>Inattivo</option>
+            <option value="archived" <?php echo $condominio['status'] === 'archived' ? 'selected' : ''; ?>>Archiviato</option>
         </select>
     </div>
     <button type="submit" class="btn btn-primary">Salva</button>

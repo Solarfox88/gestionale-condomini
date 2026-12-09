@@ -42,9 +42,16 @@ function login_too_many_attempts(string $email, string $ip): bool
 {
     global $pdo;
     try {
+        // Throttle per coppia email+IP: max 5 tentativi in 15 minuti
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE email = :email AND ip_address = :ip AND attempted_at > (NOW() - INTERVAL 15 MINUTE)");
         $stmt->execute(['email' => $email, 'ip' => $ip]);
-        return (int)$stmt->fetchColumn() >= 5;
+        if ((int)$stmt->fetchColumn() >= 5) {
+            return true;
+        }
+        // Throttle per-account (qualsiasi IP): max 10 tentativi in 15 minuti
+        $stmtAcc = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE email = :email AND attempted_at > (NOW() - INTERVAL 15 MINUTE)");
+        $stmtAcc->execute(['email' => $email]);
+        return (int)$stmtAcc->fetchColumn() >= 10;
     } catch (PDOException $e) {
         // Tabella non ancora migrata: non bloccare il login
         return false;

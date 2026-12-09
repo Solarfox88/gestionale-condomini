@@ -29,21 +29,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $unitaIdPres = !empty($_POST['unita_id']) ? (int)$_POST['unita_id'] : null;
         $delegatoDa = !empty($_POST['delegato_da']) ? (int)$_POST['delegato_da'] : null;
         $mill = (float)($_POST['millesimi'] ?? 0);
-        // Default server-side: se delegato, unita (e millesimi) del delegante;
-        // altrimenti millesimi_proprieta dell'unita selezionata.
-        if ($delegatoDa) {
-            $stmtDU = $pdo->prepare("SELECT up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = :pid AND ui.condominio_id = :cid LIMIT 1");
-            $stmtDU->execute(['pid' => $delegatoDa, 'cid' => (int)$assemblea['condominio_id']]);
-            $du = $stmtDU->fetchColumn();
-            if ($du) { $unitaIdPres = (int)$du; }
-        }
-        if ($mill <= 0 && $unitaIdPres) {
-            $stmtM = $pdo->prepare("SELECT millesimi_proprieta FROM unita_immobiliari WHERE id = :id");
-            $stmtM->execute(['id' => $unitaIdPres]);
-            $mill = (float)$stmtM->fetchColumn();
-        }
-        Assemblee::salvaPresenza($id, $personaId, $unitaIdPres, isset($_POST['presente']), $delegatoDa, $mill);
-        $msg = 'Presenza aggiornata.';
+        // Validazione lato model: persona/delegante/unita devono appartenere
+        // al condominio; delega rifiutata se il delegante e' gia' presente.
+        $ok = Assemblee::salvaPresenza($id, $personaId, $unitaIdPres, isset($_POST['presente']), $delegatoDa, $mill);
+        $msg = $ok ? 'Presenza aggiornata.' : 'Errore: persona, unita o delegante non validi per questo condominio (o delegante gia presente).';
     } elseif ($azione === 'elimina') {
         Assemblee::delete($id);
         header('Location: assemblee.php?msg=eliminata');
@@ -57,7 +46,7 @@ $unitaCond = get_unita((int)$assemblea['condominio_id']);
 $persone = get_persone();
 
 // Quorum: totale millesimi di proprieta del condominio
-$stmtTotMill = $pdo->prepare("SELECT COALESCE(SUM(millesimi_proprieta),0) FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active'");
+$stmtTotMill = $pdo->prepare("SELECT COALESCE(SUM(millesimi_proprieta),0) FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND deleted_at IS NULL");
 $stmtTotMill->execute(['cid' => (int)$assemblea['condominio_id']]);
 $totMillCondominio = (float)$stmtTotMill->fetchColumn();
 $quorumPct = $totMillCondominio > 0 ? round($totMillesimi / $totMillCondominio * 100, 2) : 0;
@@ -66,7 +55,7 @@ $quorumPct = $totMillCondominio > 0 ? round($totMillesimi / $totMillCondominio *
 $unitaMill = [];
 foreach ($unitaCond as $u) { $unitaMill[(int)$u['id']] = (float)$u['millesimi_proprieta']; }
 $personaUnita = [];
-$stmtPU = $pdo->prepare("SELECT up.persona_id, up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE ui.condominio_id = :cid");
+$stmtPU = $pdo->prepare("SELECT up.persona_id, up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE ui.condominio_id = :cid AND ui.deleted_at IS NULL");
 $stmtPU->execute(['cid' => (int)$assemblea['condominio_id']]);
 foreach ($stmtPU->fetchAll(PDO::FETCH_ASSOC) as $pu) { $personaUnita[(int)$pu['persona_id']] = (int)$pu['unita_id']; }
 
@@ -75,10 +64,12 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2><?php echo h($assemblea['titolo']); ?> - <?php echo h($assemblea['condominio_nome']); ?></h2>
     <div>
+        <?php if (user_can('assemblee', 'scrittura')): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina">
             <button class="btn btn-danger btn-sm">Elimina</button>
         </form>
+        <?php endif; ?>
         <a href="stampa-convocazione.php?id=<?php echo $id; ?>" class="btn btn-outline-info btn-sm" target="_blank">Stampa Convocazione</a>
         <a href="stampa-verbale.php?id=<?php echo $id; ?>" class="btn btn-outline-info btn-sm" target="_blank">Stampa Verbale</a>
         <a href="assemblee.php" class="btn btn-outline-secondary btn-sm">Indietro</a>
@@ -89,6 +80,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="row">
 <div class="col-md-5">
     <h4>Dati assemblea</h4>
+    <?php if (user_can('assemblee', 'scrittura')): ?>
     <form method="post">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="aggiorna">
         <div class="mb-2"><label class="form-label">Titolo*</label><input name="titolo" class="form-control" value="<?php echo h($assemblea['titolo']); ?>" required></div>
@@ -105,6 +97,15 @@ include __DIR__ . '/../includes/header.php';
         <div class="mb-2"><label class="form-label">Verbale</label><textarea name="verbale" class="form-control" rows="4"><?php echo h($assemblea['verbale'] ?? ''); ?></textarea></div>
         <button class="btn btn-primary">Salva</button>
     </form>
+    <?php else: ?>
+    <div class="card"><div class="card-body">
+        <p><strong>1a convocazione:</strong> <?php echo h($assemblea['data_prima_convocazione'] ?? '-'); ?></p>
+        <p><strong>2a convocazione:</strong> <?php echo h($assemblea['data_seconda_convocazione']); ?></p>
+        <p><strong>Luogo:</strong> <?php echo h($assemblea['luogo'] ?? '-'); ?></p>
+        <p><strong>Stato:</strong> <?php echo stato_badge($assemblea['stato']); ?></p>
+        <p class="mb-0"><strong>Ordine del giorno:</strong><br><?php echo nl2br(h($assemblea['ordine_giorno'])); ?></p>
+    </div></div>
+    <?php endif; ?>
 </div>
 <div class="col-md-7">
     <h4>Presenze</h4>
@@ -128,6 +129,7 @@ include __DIR__ . '/../includes/header.php';
     </table>
     <?php endif; ?>
 
+    <?php if (user_can('assemblee', 'scrittura')): ?>
     <h5>Registra presenza</h5>
     <form method="post" class="row g-2">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="presenza">
@@ -175,6 +177,7 @@ include __DIR__ . '/../includes/header.php';
         });
     })();
     </script>
+    <?php endif; ?>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

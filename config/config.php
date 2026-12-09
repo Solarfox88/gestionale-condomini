@@ -19,6 +19,16 @@ if (!defined('BASE_URL')) {
     define('BASE_URL', '');
 }
 
+// --------------- App URL ---------------
+// URL pubblico base del gestionale (scheme + host, senza slash finale).
+// Se impostato viene usato per i link inviati via email (es. reset password)
+// al posto di $_SERVER['HTTP_HOST'], evitando host header poisoning.
+// Esempio: define('APP_URL', 'https://condomini.example.com');
+// Lasciare vuoto '' per usare l'host della richiesta corrente.
+if (!defined('APP_URL')) {
+    define('APP_URL', '');
+}
+
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $user, $password);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

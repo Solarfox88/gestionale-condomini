@@ -13,6 +13,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('fiscale', 'scrittura');
     $action = $_POST['action'] ?? '';
     if ($action === 'create') {
+        // condominio_id vuoto = scadenza "generale": riservata al super_admin
+        // (can_access_condominio(0) e' false per gli utenti tenant).
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = ScadenzeFiscali::create($_POST);
         if ($id) {
             audit_log('create', 'scadenze_fiscali', $id, $_POST['descrizione'] ?? '');
@@ -21,15 +24,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($action === 'complete' && !empty($_POST['id'])) {
         $s = ScadenzeFiscali::find((int)$_POST['id']);
         if ($s) {
+            if (!empty($s['condominio_id'])) require_condominio_access((int)$s['condominio_id']);
             $s['stato'] = 'completata';
             ScadenzeFiscali::update((int)$_POST['id'], $s);
             audit_log('update', 'scadenze_fiscali', (int)$_POST['id'], 'Completata');
             $msg = 'Scadenza completata.';
         }
     } elseif ($action === 'delete' && !empty($_POST['id'])) {
-        ScadenzeFiscali::delete((int)$_POST['id']);
-        audit_log('delete', 'scadenze_fiscali', (int)$_POST['id'], 'Eliminata');
-        $msg = 'Scadenza eliminata.';
+        // find() applica il filtro tenant: null = record inesistente o non accessibile
+        $s = ScadenzeFiscali::find((int)$_POST['id']);
+        if (!$s) {
+            $msg = 'Scadenza non trovata.';
+        } else {
+            ScadenzeFiscali::delete((int)$_POST['id']);
+            audit_log('delete', 'scadenze_fiscali', (int)$_POST['id'], 'Eliminata');
+            $msg = 'Scadenza eliminata.';
+        }
     }
 }
 
@@ -86,8 +96,8 @@ include __DIR__ . '/../includes/header.php';
             <div class="row g-2">
                 <div class="col-md-3">
                     <label class="form-label">Condominio</label>
-                    <select name="condominio_id" class="form-select">
-                        <option value="">Generale (tutti)</option>
+                    <select name="condominio_id" class="form-select" <?php echo is_super_admin() ? '' : 'required'; ?>>
+                        <?php if (is_super_admin()): ?><option value="">Generale (tutti)</option><?php endif; ?>
                         <?php foreach ($condomini as $c): ?><option value="<?php echo $c['id']; ?>"><?php echo h($c['nome']); ?></option><?php endforeach; ?>
                     </select>
                 </div>

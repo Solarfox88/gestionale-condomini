@@ -8,7 +8,10 @@ require_login();
 $userId = (int)$_SESSION['user']['id'];
 global $pdo;
 
-$stmt = $pdo->prepare("SELECT ui.*, c.nome AS condominio_nome, c.indirizzo AS condominio_indirizzo,
+// Visibilita per-unita: il condomino vede solo le unita indicate in
+// condomini_users.unita_id; se l'associazione ha unita_id NULL l'utente
+// e delegato sull'intero condominio e vede tutte le sue unita.
+$stmt = $pdo->prepare("SELECT DISTINCT ui.*, c.nome AS condominio_nome, c.indirizzo AS condominio_indirizzo,
                         up.ruolo, up.percentuale, up.data_inizio, up.data_fine,
                         p.nome AS persona_nome, p.cognome AS persona_cognome
                         FROM condomini_users cu
@@ -16,7 +19,9 @@ $stmt = $pdo->prepare("SELECT ui.*, c.nome AS condominio_nome, c.indirizzo AS co
                         JOIN unita_immobiliari ui ON ui.condominio_id = c.id
                         JOIN unita_persone up ON up.unita_id = ui.id
                         JOIN persone p ON p.id = up.persona_id
-                        WHERE cu.user_id = :uid AND cu.approved_at IS NOT NULL AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())
+                        WHERE cu.user_id = :uid AND cu.approved_at IS NOT NULL
+                        AND (cu.unita_id IS NULL OR cu.unita_id = ui.id)
+                        AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())
                         ORDER BY c.nome, ui.scala, ui.piano, ui.interno");
 $stmt->execute(['uid' => $userId]);
 $unita = $stmt->fetchAll(PDO::FETCH_ASSOC);

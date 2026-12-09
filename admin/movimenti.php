@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? 'crea';
     if ($azione === 'crea') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         if (!empty($_POST['esercizio_id']) && Esercizi::isChiuso((int)$_POST['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio selezionato e chiuso.';
         } else {
@@ -28,20 +29,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $mov = Movimenti::find((int)$_POST['id']);
         if (!$mov) {
             $msg = 'Movimento non trovato.';
-        } elseif (Esercizi::isChiuso((int)$mov['esercizio_id'])) {
-            $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $data = array_merge($mov, $_POST);
-            $ok = Movimenti::update((int)$_POST['id'], $data);
-            if ($ok) audit_log('update', 'movimenti', (int)$_POST['id']);
-            $msg = $ok ? 'Movimento aggiornato.' : 'Errore.';
+            require_condominio_access((int)$mov['condominio_id']);
+            if (Esercizi::isChiuso((int)$mov['esercizio_id'])) {
+                $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
+            } else {
+                $data = array_merge($mov, $_POST);
+                $ok = Movimenti::update((int)$_POST['id'], $data);
+                if ($ok) audit_log('update', 'movimenti', (int)$_POST['id']);
+                $msg = $ok ? 'Movimento aggiornato.' : 'Errore.';
+            }
         }
     } elseif ($azione === 'elimina') {
         $mov = Movimenti::find((int)$_POST['id']);
+        if ($mov) require_condominio_access((int)$mov['condominio_id']);
         if ($mov && Esercizi::isChiuso((int)$mov['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = Movimenti::delete((int)$_POST['id']);
+            $ok = $mov && Movimenti::delete((int)$_POST['id']);
             if ($ok) audit_log('soft_delete', 'movimenti', (int)$_POST['id'], 'Movimento archiviato');
             $msg = $ok ? 'Movimento archiviato.' : 'Errore.';
         }

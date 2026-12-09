@@ -17,13 +17,30 @@ if (is_logged_in()) {
 $sent = false;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     $email = trim($_POST['email'] ?? '');
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
         global $pdo;
+        // Rate limit: max 5 richieste di reset/ora per coppia email+IP.
+        // Riutilizza login_attempts con email prefissata 'reset:' (fail-open
+        // se la tabella non e stata ancora migrata).
+        $resetKey = 'reset:' . $email;
+        $rateLimited = false;
+        try {
+            $stmtRL = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE email = :email AND ip_address = :ip AND attempted_at > (NOW() - INTERVAL 1 HOUR)");
+            $stmtRL->execute(['email' => $resetKey, 'ip' => $ip]);
+            $rateLimited = (int)$stmtRL->fetchColumn() >= 5;
+            if (!$rateLimited) {
+                $pdo->prepare("INSERT INTO login_attempts (email, ip_address, attempted_at) VALUES (:email, :ip, NOW())")
+                    ->execute(['email' => $resetKey, 'ip' => $ip]);
+            }
+        } catch (PDOException $e) {
+            $rateLimited = false;
+        }
         try {
             $stmt = $pdo->prepare("SELECT id FROM users WHERE email = :email AND status = 'active'");
             $stmt->execute(['email' => $email]);
             $userId = $stmt->fetchColumn();
-            if ($userId) {
+            if ($userId && !$rateLimited) {
                 // Invalida eventuali token precedenti non utilizzati
                 $pdo->prepare("UPDATE password_resets SET used_at = NOW() WHERE email = :email AND used_at IS NULL")
                     ->execute(['email' => $email]);
@@ -37,14 +54,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
                 $config = EmailService::getConfig();
                 $smtpAttivo = !empty($config['smtp_attivo']) && $config['smtp_attivo'] !== '0';
                 if ($smtpAttivo) {
-                    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-                    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                    $resetLink = $scheme . '://' . $host . url('/reset-password.php?token=' . $token);
+                    // APP_URL (se configurato) evita host header poisoning;
+                    // altrimenti fallback sull'host della richiesta corrente
+                    if (defined('APP_URL') && APP_URL !== '') {
+                        $baseUrl = rtrim(APP_URL, '/');
+                    } else {
+                        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+                        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+                        $baseUrl = $scheme . '://' . $host;
+                    }
+                    $resetLink = $baseUrl . url('/reset-password.php?token=' . $token);
                     $body = "Hai richiesto il reset della password per il Gestionale Condomini.\n\n"
                           . "Apri questo link entro 1 ora per impostare una nuova password:\n"
                           . $resetLink . "\n\n"
                           . "Se non hai richiesto tu il reset, ignora questa email.";
                     EmailService::send($email, 'Reset password - Gestionale Condomini', $body);
+                } else {
+                    audit_log('password_reset_email_skipped', 'users', (int)$userId, 'SMTP non attivo: email di reset non inviata');
                 }
                 audit_log('password_reset_request', 'users', (int)$userId);
             }

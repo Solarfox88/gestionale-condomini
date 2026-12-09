@@ -26,7 +26,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $role = $_POST['role'] ?? 'condomino';
         $status = $_POST['status'] ?? 'pending';
         if ($userId > 0) {
-            if (update_user_role_status($userId, $role, $status)) {
+            if (!user_in_my_tenant($userId)) {
+                $msg = 'Utente non accessibile per il tuo studio.';
+            } elseif (update_user_role_status($userId, $role, $status)) {
                 audit_log('update', 'users', $userId, 'role=' . $role . ' status=' . $status);
                 $msg = 'Utente aggiornato con successo.';
             } else {
@@ -36,6 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'approva_utente') {
         $userId = (int)($_POST['user_id'] ?? 0);
         if ($userId > 0) {
+            if (!user_in_my_tenant($userId)) {
+                $msg = 'Utente non accessibile per il tuo studio.';
+            } else {
             $stmt = $pdo->prepare("UPDATE users SET status='active', updated_at=NOW() WHERE id=:id AND status='pending'");
             if ($stmt->execute(['id' => $userId])) {
                 audit_log('approve', 'users', $userId, 'status=active');
@@ -43,16 +48,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             } else {
                 $msg = 'Errore nell\'approvazione dell\'utente.';
             }
+            }
         }
     } elseif ($azione === 'respingi_utente') {
         $userId = (int)($_POST['user_id'] ?? 0);
         if ($userId > 0) {
+            if (!user_in_my_tenant($userId)) {
+                $msg = 'Utente non accessibile per il tuo studio.';
+            } else {
             $stmt = $pdo->prepare("UPDATE users SET status='inactive', updated_at=NOW() WHERE id=:id AND status='pending'");
             if ($stmt->execute(['id' => $userId])) {
                 audit_log('reject', 'users', $userId, 'status=inactive');
                 $msg = 'Richiesta utente respinta.';
             } else {
                 $msg = 'Errore nel respingimento dell\'utente.';
+            }
             }
         }
     } elseif ($azione === 'approva_associazione') {
@@ -74,7 +84,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'associa_condominio') {
         $userId = (int)($_POST['user_id'] ?? 0);
         $condominioId = (int)($_POST['condominio_id'] ?? 0);
-        if ($userId > 0 && $condominioId > 0) {
+        if ($userId > 0 && !user_in_my_tenant($userId)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
+        } elseif ($userId > 0 && $condominioId > 0) {
             $ok = create_user_association([
                 'user_id' => $userId,
                 'condominio_id' => $condominioId,
@@ -94,7 +106,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'aggiorna_ruolo_studio') {
         $userId = (int)($_POST['user_id'] ?? 0);
         $ruoloId = (int)($_POST['ruolo_id'] ?? 0);
-        if ($currentStudioId && $userId > 0 && $ruoloId > 0) {
+        if (!user_in_my_tenant($userId)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
+        } elseif ($ruoloId > 0 && ($r = Ruoli::find($ruoloId)) && ($r['slug'] ?? '') === 'super_admin' && !is_super_admin()) {
+            $msg = 'Il ruolo super admin non e assegnabile.';
+        } elseif ($currentStudioId && $userId > 0 && $ruoloId > 0) {
             if (Studi::updateUserRole($currentStudioId, $userId, $ruoloId)) {
                 audit_log('update', 'studio_users', $currentStudioId, 'user_id=' . $userId . ' ruolo_id=' . $ruoloId);
                 $msg = 'Ruolo studio aggiornato.';
@@ -107,7 +123,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'aggiungi_a_studio') {
         $userId = (int)($_POST['user_id'] ?? 0);
         $ruoloId = (int)($_POST['ruolo_id'] ?? 0);
-        if ($currentStudioId && $userId > 0) {
+        if (!user_in_my_tenant($userId)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
+        } elseif ($ruoloId > 0 && ($r = Ruoli::find($ruoloId)) && ($r['slug'] ?? '') === 'super_admin' && !is_super_admin()) {
+            $msg = 'Il ruolo super admin non e assegnabile.';
+        } elseif ($currentStudioId && $userId > 0) {
             if (Studi::addUser($currentStudioId, $userId, $ruoloId ?: null)) {
                 audit_log('create', 'studio_users', $currentStudioId, 'user_id=' . $userId);
                 $msg = 'Utente aggiunto allo studio corrente.';
@@ -129,6 +149,9 @@ $condomini = get_condomini();
 $unitaList = get_unita();
 $relationTypes = ['proprietario','comproprietario','inquilino','usufruttuario','delegato','altro'];
 $ruoli = Ruoli::all();
+if (!is_super_admin()) {
+    $ruoli = array_values(array_filter($ruoli, fn($r) => ($r['slug'] ?? '') !== 'super_admin'));
+}
 $studioMembers = $currentStudioId ? Studi::getUsers($currentStudioId) : [];
 
 include __DIR__ . '/../includes/header.php';
@@ -359,7 +382,9 @@ include __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="azione" value="aggiorna_utente">
                         <input type="hidden" name="user_id" value="<?php echo (int)$u['id']; ?>">
                         <select name="role" class="form-select form-select-sm" style="width:auto">
+                            <?php if (is_super_admin() || $u['role'] === 'admin'): ?>
                             <option value="admin" <?php echo $u['role'] === 'admin' ? 'selected' : ''; ?>>Admin</option>
+                            <?php endif; ?>
                             <option value="condomino" <?php echo $u['role'] === 'condomino' ? 'selected' : ''; ?>>Condomino</option>
                             <option value="fornitore" <?php echo $u['role'] === 'fornitore' ? 'selected' : ''; ?>>Fornitore</option>
                         </select>

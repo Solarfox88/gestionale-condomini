@@ -18,7 +18,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('rate', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea_rata') {
-        if (!empty($_POST['esercizio_id']) && Esercizi::isChiuso((int)$_POST['esercizio_id'])) {
+        $creaCid = (int)($_POST['condominio_id'] ?? 0);
+        require_condominio_access($creaCid);
+        $creaUnitaId = (int)($_POST['unita_id'] ?? 0);
+        $creaUnita = $creaUnitaId ? get_unita_singola($creaUnitaId) : null;
+        if (!$creaUnita || (int)$creaUnita['condominio_id'] !== $creaCid) {
+            $msg = 'Unita non valida per il condominio selezionato.';
+        } elseif (!empty($_POST['esercizio_id']) && Esercizi::isChiuso((int)$_POST['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio selezionato e chiuso.';
         } else {
             $id = Rate::create($_POST);
@@ -27,19 +33,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         }
     } elseif ($azione === 'paga') {
         $rata = Rate::find((int)$_POST['rata_id']);
+        if ($rata) require_condominio_access((int)$rata['condominio_id']);
         if ($rata && Esercizi::isChiuso((int)$rata['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = Rate::registraPagamento((int)$_POST['rata_id'], $_POST);
+            $ok = $rata && Rate::registraPagamento((int)$_POST['rata_id'], $_POST);
             $msg = $ok ? 'Pagamento registrato.' : 'Errore.';
             if ($ok) audit_log('pagamento', 'rate', (int)$_POST['rata_id'], 'importo=' . ($_POST['importo'] ?? ''));
         }
     } elseif ($azione === 'elimina') {
         $rata = Rate::find((int)$_POST['id']);
+        if ($rata) require_condominio_access((int)$rata['condominio_id']);
         if ($rata && Esercizi::isChiuso((int)$rata['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = Rate::delete((int)$_POST['id']);
+            $ok = $rata && Rate::delete((int)$_POST['id']);
             $msg = $ok ? 'Rata eliminata.' : 'Errore.';
         }
     }
@@ -94,6 +102,7 @@ $residuo = (float)$r['importo'] - $pagato;
     <td><?php echo h($r['scadenza']); ?></td>
     <td><?php echo stato_badge($r['stato']); ?></td>
     <td>
+        <?php if (user_can('rate', 'scrittura')): ?>
         <?php if ($r['stato'] !== 'pagata'): ?>
         <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#payModal<?php echo (int)$r['id']; ?>">Paga</button>
         <?php endif; ?>
@@ -101,9 +110,10 @@ $residuo = (float)$r['importo'] - $pagato;
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="id" value="<?php echo (int)$r['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">&times;</button>
         </form>
+        <?php endif; ?>
     </td>
 </tr>
-<?php if ($r['stato'] !== 'pagata'): ?>
+<?php if (user_can('rate', 'scrittura') && $r['stato'] !== 'pagata'): ?>
 <div class="modal fade" id="payModal<?php echo (int)$r['id']; ?>" tabindex="-1">
 <div class="modal-dialog"><div class="modal-content"><form method="post">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="paga"><input type="hidden" name="rata_id" value="<?php echo (int)$r['id']; ?>">
@@ -129,25 +139,46 @@ $residuo = (float)$r['importo'] - $pagato;
 </table>
 </div>
 
+<?php if (user_can('rate', 'scrittura')): ?>
 <hr>
 <h4>Nuova rata manuale</h4>
-<form method="post" class="row g-2 mb-4">
+<form method="post" class="row g-2 mb-4" id="formNuovaRata">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="crea_rata">
     <div class="col-md-2"><label class="form-label">Condominio*</label>
-    <select name="condominio_id" class="form-select" required><option value="">Seleziona...</option>
+    <select name="condominio_id" class="form-select" required id="selRataCondominio"><option value="">Seleziona...</option>
     <?php foreach ($condomini as $c): ?><option value="<?php echo (int)$c['id']; ?>"><?php echo h($c['nome']); ?></option><?php endforeach; ?>
     </select></div>
     <div class="col-md-2"><label class="form-label">Esercizio*</label>
-    <select name="esercizio_id" class="form-select" required><option value="">Seleziona...</option>
-    <?php foreach ($esercizi as $e): ?><option value="<?php echo (int)$e['id']; ?>"><?php echo h($e['nome']); ?></option><?php endforeach; ?>
+    <select name="esercizio_id" class="form-select" required id="selRataEsercizio"><option value="">Seleziona...</option>
+    <?php foreach ($esercizi as $e): ?><option value="<?php echo (int)$e['id']; ?>" data-condominio="<?php echo (int)$e['condominio_id']; ?>"><?php echo h($e['nome']); ?></option><?php endforeach; ?>
     </select></div>
     <div class="col-md-2"><label class="form-label">Unita*</label>
-    <select name="unita_id" class="form-select" required><option value="">Seleziona...</option>
-    <?php foreach ($unitaAll as $u): ?><option value="<?php echo (int)$u['id']; ?>"><?php echo h($u['condominio_nome'].' Sc.'.$u['scala'].' Int.'.$u['interno']); ?></option><?php endforeach; ?>
+    <select name="unita_id" class="form-select" required id="selRataUnita"><option value="">Seleziona...</option>
+    <?php foreach ($unitaAll as $u): ?><option value="<?php echo (int)$u['id']; ?>" data-condominio="<?php echo (int)$u['condominio_id']; ?>"><?php echo h($u['condominio_nome'].' Sc.'.$u['scala'].' Int.'.$u['interno']); ?></option><?php endforeach; ?>
     </select></div>
     <div class="col-md-2"><label class="form-label">Descrizione*</label><input name="descrizione" class="form-control" required></div>
     <div class="col-md-1"><label class="form-label">Importo*</label><input type="number" step="0.01" name="importo" class="form-control" required></div>
     <div class="col-md-1"><label class="form-label">Scadenza*</label><input type="date" name="scadenza" class="form-control" required></div>
     <div class="col-auto align-self-end"><button class="btn btn-primary">Crea</button></div>
 </form>
+<script>
+(function () {
+    var selCond = document.getElementById('selRataCondominio');
+    var selEse = document.getElementById('selRataEsercizio');
+    var selUni = document.getElementById('selRataUnita');
+    function filtra() {
+        var cid = selCond.value;
+        [selEse, selUni].forEach(function (sel) {
+            Array.from(sel.options).forEach(function (o) {
+                if (!o.value) return;
+                o.hidden = (cid !== '' && o.dataset.condominio !== cid);
+            });
+            if (sel.selectedIndex > 0 && sel.options[sel.selectedIndex].hidden) sel.selectedIndex = 0;
+        });
+    }
+    selCond.addEventListener('change', filtra);
+    filtra();
+})();
+</script>
+<?php endif; ?>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

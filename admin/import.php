@@ -42,16 +42,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         if (!$handle) {
             $msg = 'Impossibile leggere il file.';
         } else {
-            $header = fgetcsv($handle);
-            if (!$header) { $msg = 'File vuoto.'; fclose($handle); }
+            // Auto-detect separatore CSV dalla prima riga: ';' o ','
+            $firstLine = fgets($handle);
+            if ($firstLine === false || trim($firstLine) === '') { $msg = 'File vuoto.'; fclose($handle); }
             else {
+                $sep = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+                $header = str_getcsv($firstLine, $sep);
                 $header = array_map('trim', $header);
                 $header = array_map(function($h) { return preg_replace('/^\x{FEFF}/u', '', $h); }, $header);
                 $lineNum = 1;
 
                 $pdo->beginTransaction();
                 try {
-                    while (($row = fgetcsv($handle)) !== false) {
+                    while (($row = fgetcsv($handle, 0, $sep)) !== false) {
                         $lineNum++;
                         if (count($row) === 1 && trim($row[0]) === '') continue;
                         $data = [];
@@ -67,8 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
                             continue;
                         }
 
-                        insertRow($importType, $data, $pdo);
-                        $imported++;
+                        if (insertRow($importType, $data, $pdo)) {
+                            $imported++;
+                        }
                     }
 
                     if ($errors && $imported === 0) {
@@ -143,75 +147,93 @@ function validateRow(string $type, array $data, int $line, PDO $pdo): array {
     $errs = [];
     switch ($type) {
         case 'condomini':
-            if (empty($data['nome'])) $errs[] = "Riga $line: nome obbligatorio";
+            if (($data['nome'] ?? '') === '') $errs[] = "Riga $line: nome obbligatorio";
             break;
         case 'unita':
-            if (empty($data['condominio_id'])) $errs[] = "Riga $line: condominio_id obbligatorio";
+            if (($data['condominio_id'] ?? '') === '') $errs[] = "Riga $line: condominio_id obbligatorio";
             elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) $errs[] = $e;
             break;
         case 'persone':
-            if (empty($data['nome']) && empty($data['ragione_sociale'])) $errs[] = "Riga $line: nome o ragione_sociale obbligatorio";
-            if (empty($data['tipo'])) $data['tipo'] = 'persona';
-            if (!in_array($data['tipo'], ['persona','azienda','fornitore'])) $errs[] = "Riga $line: tipo deve essere persona/azienda/fornitore";
+            // nome*/cognome* obbligatori; per aziende/fornitori basta la ragione_sociale
+            if ((($data['nome'] ?? '') === '' || ($data['cognome'] ?? '') === '') && ($data['ragione_sociale'] ?? '') === '') {
+                $errs[] = "Riga $line: nome e cognome (o ragione_sociale) obbligatori";
+            }
+            if (($data['tipo'] ?? '') === '') $data['tipo'] = 'persona';
+            if (!in_array($data['tipo'], ['persona','azienda','fornitore'], true)) $errs[] = "Riga $line: tipo deve essere persona/azienda/fornitore";
             break;
         case 'associazioni':
-            if (empty($data['unita_id'])) {
+            if (($data['unita_id'] ?? '') === '') {
                 $errs[] = "Riga $line: unita_id obbligatorio";
             } else {
                 checkUnitaAccess($pdo, $data['unita_id'], $line, $e);
                 if ($e) $errs[] = $e;
             }
-            if (empty($data['persona_id'])) {
+            if (($data['persona_id'] ?? '') === '') {
                 $errs[] = "Riga $line: persona_id obbligatorio";
             } elseif (!$pdo->query("SELECT id FROM persone WHERE id=" . (int)$data['persona_id'])->fetchColumn()) {
                 $errs[] = "Riga $line: persona_id {$data['persona_id']} non esiste";
             }
+            if (($data['ruolo'] ?? '') === '') {
+                $errs[] = "Riga $line: ruolo obbligatorio";
+            } elseif (!in_array($data['ruolo'], ['proprietario','comproprietario','inquilino','usufruttuario','delegato','altro'], true)) {
+                $errs[] = "Riga $line: ruolo deve essere proprietario/comproprietario/inquilino/usufruttuario/delegato/altro";
+            }
+            if (($data['percentuale'] ?? '') === '') $errs[] = "Riga $line: percentuale obbligatoria";
             break;
         case 'rate':
-            if (empty($data['condominio_id'])) {
+            if (($data['condominio_id'] ?? '') === '') {
                 $errs[] = "Riga $line: condominio_id obbligatorio";
             } elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) {
                 $errs[] = $e;
             }
-            if (empty($data['unita_id'])) {
+            if (($data['unita_id'] ?? '') === '') {
                 $errs[] = "Riga $line: unita_id obbligatorio";
             } else {
                 $uCid = checkUnitaAccess($pdo, $data['unita_id'], $line, $e);
                 if ($e) $errs[] = $e;
-                elseif (!empty($data['condominio_id']) && $uCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: unita_id {$data['unita_id']} non appartiene al condominio {$data['condominio_id']}";
+                elseif (($data['condominio_id'] ?? '') !== '' && $uCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: unita_id {$data['unita_id']} non appartiene al condominio {$data['condominio_id']}";
             }
-            if (!empty($data['esercizio_id']) && !empty($data['condominio_id'])) {
+            if (!empty($data['esercizio_id']) && ($data['condominio_id'] ?? '') !== '') {
                 $stmt = $pdo->prepare("SELECT condominio_id FROM esercizi WHERE id=:id");
                 $stmt->execute(['id' => (int)$data['esercizio_id']]);
                 $eCid = $stmt->fetchColumn();
                 if (!$eCid) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non esiste";
                 elseif ((int)$eCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non appartiene al condominio {$data['condominio_id']}";
             }
-            if (empty($data['importo'])) $errs[] = "Riga $line: importo obbligatorio";
-            if (empty($data['scadenza'])) $errs[] = "Riga $line: scadenza obbligatoria";
+            if (($data['descrizione'] ?? '') === '') $errs[] = "Riga $line: descrizione obbligatoria";
+            if (($data['importo'] ?? '') === '') $errs[] = "Riga $line: importo obbligatorio";
+            if (($data['scadenza'] ?? '') === '') $errs[] = "Riga $line: scadenza obbligatoria";
+            if (($data['stato'] ?? '') !== '' && !in_array($data['stato'], ['da_pagare','parziale','pagata','scaduta'], true)) {
+                $errs[] = "Riga $line: stato deve essere da_pagare/parziale/pagata/scaduta";
+            }
             break;
         case 'movimenti':
-            if (empty($data['condominio_id'])) {
+            if (($data['condominio_id'] ?? '') === '') {
                 $errs[] = "Riga $line: condominio_id obbligatorio";
             } elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) {
                 $errs[] = $e;
             }
-            if (!empty($data['esercizio_id']) && !empty($data['condominio_id'])) {
+            if (!empty($data['esercizio_id']) && ($data['condominio_id'] ?? '') !== '') {
                 $stmt = $pdo->prepare("SELECT condominio_id FROM esercizi WHERE id=:id");
                 $stmt->execute(['id' => (int)$data['esercizio_id']]);
                 $eCid = $stmt->fetchColumn();
                 if (!$eCid) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non esiste";
                 elseif ((int)$eCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non appartiene al condominio {$data['condominio_id']}";
             }
-            if (empty($data['importo'])) $errs[] = "Riga $line: importo obbligatorio";
-            if (empty($data['data_movimento'])) $errs[] = "Riga $line: data_movimento obbligatoria";
-            if (!empty($data['tipo']) && !in_array($data['tipo'], ['entrata','uscita'])) $errs[] = "Riga $line: tipo deve essere entrata/uscita";
+            if (($data['tipo'] ?? '') === '') {
+                $errs[] = "Riga $line: tipo obbligatorio";
+            } elseif (!in_array($data['tipo'], ['entrata','uscita'], true)) {
+                $errs[] = "Riga $line: tipo deve essere entrata/uscita";
+            }
+            if (($data['descrizione'] ?? '') === '') $errs[] = "Riga $line: descrizione obbligatoria";
+            if (($data['importo'] ?? '') === '') $errs[] = "Riga $line: importo obbligatorio";
+            if (($data['data_movimento'] ?? '') === '') $errs[] = "Riga $line: data_movimento obbligatoria";
             break;
     }
     return $errs;
 }
 
-function insertRow(string $type, array $data, PDO $pdo): void {
+function insertRow(string $type, array $data, PDO $pdo): bool {
     switch ($type) {
         case 'condomini':
             // tenant: lo studio corrente diventa proprietario dei condomini importati
@@ -228,6 +250,10 @@ function insertRow(string $type, array $data, PDO $pdo): void {
             $stmt->execute(['nome'=>$data['nome']??'', 'cog'=>$data['cognome']??'', 'rs'=>$data['ragione_sociale']??null, 'tipo'=>$tipo, 'cf'=>$data['codice_fiscale']??null, 'piva'=>$data['partita_iva']??null, 'email'=>$data['email']??null, 'pec'=>$data['pec']??null, 'tel'=>$data['telefono']??null, 'ind'=>$data['indirizzo']??null, 'note'=>$data['note']??null]);
             break;
         case 'associazioni':
+            // Skip duplicati: stessa unita+persona+ruolo gia attiva (data_fine NULL)
+            $dup = $pdo->prepare("SELECT COUNT(*) FROM unita_persone WHERE unita_id=:uid AND persona_id=:pid AND ruolo=:ruolo AND data_fine IS NULL");
+            $dup->execute(['uid'=>(int)$data['unita_id'], 'pid'=>(int)$data['persona_id'], 'ruolo'=>$data['ruolo']?:'proprietario']);
+            if ((int)$dup->fetchColumn() > 0) return false;
             $stmt = $pdo->prepare("INSERT INTO unita_persone (unita_id, persona_id, ruolo, percentuale, data_inizio, data_fine) VALUES (:uid, :pid, :ruolo, :perc, :di, :df)");
             $stmt->execute(['uid'=>(int)$data['unita_id'], 'pid'=>(int)$data['persona_id'], 'ruolo'=>$data['ruolo']?:'proprietario', 'perc'=>$data['percentuale']?:100, 'di'=>$data['data_inizio']?:null, 'df'=>$data['data_fine']?:null]);
             break;
@@ -244,6 +270,7 @@ function insertRow(string $type, array $data, PDO $pdo): void {
             $stmt->execute(['cid'=>(int)$data['condominio_id'], 'eid'=>$eid, 'tipo'=>$data['tipo']?:'uscita', 'desc'=>$data['descrizione']??'', 'imp'=>(float)$data['importo'], 'data'=>$data['data_movimento'], 'met'=>$data['metodo_pagamento']??null, 'rif'=>$data['riferimento']??null, 'cat'=>$data['categoria_id']?:null]);
             break;
     }
+    return true;
 }
 
 include __DIR__ . '/../includes/header.php';
@@ -303,7 +330,7 @@ include __DIR__ . '/../includes/header.php';
         <div class="mb-3">
             <label class="form-label">File CSV*</label>
             <input type="file" name="csv_file" class="form-control" accept=".csv,.txt" required>
-            <small class="text-muted">UTF-8 con separatore virgola. Prima riga = intestazioni.</small>
+            <small class="text-muted">UTF-8, separatore ";" o "," (rilevato automaticamente dalla prima riga). Prima riga = intestazioni.</small>
         </div>
         <button class="btn btn-primary">Importa</button>
     </form>
