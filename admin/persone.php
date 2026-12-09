@@ -12,8 +12,8 @@ if ($msg === 'eliminata') $msg = 'Persona eliminata.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('persone', 'scrittura');
-    $nome = trim($_POST['nome'] ?? '');
-    $cognome = trim($_POST['cognome'] ?? '');
+    $nome = trim((string)($_POST['nome'] ?? ''));
+    $cognome = trim((string)($_POST['cognome'] ?? ''));
     if ($nome !== '' && $cognome !== '') {
         if (create_persona($_POST)) {
             $msg = 'Persona creata con successo.';
@@ -28,29 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 
 global $pdo;
 
-/**
- * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
- * se e' collegata (unita_persone) a unita di condomini dello studio,
- * e' fornitore di ritenute dello studio, oppure non e' collegata ad
- * alcun condominio (orfana). super_admin/single-studio -> sempre true.
- */
-function persona_accessible(int $personaId): bool
-{
-    if (is_super_admin()) return true;
-    $ids = get_tenant_condomini_ids();
-    if ($ids === null) return true;
-    if (!$ids) return false;
-    global $pdo;
-    $in = implode(',', array_map('intval', $ids));
-    $pid = (int)$personaId;
-    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
-    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
-    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
-    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
-    return $anyLink === 0 && $anyRit === 0;
-}
-
-$search = trim($_GET['q'] ?? '');
+$search = trim((string)($_GET['q'] ?? ''));
 $tenantIds = get_tenant_condomini_ids();
 if ($tenantIds === null) {
     $persone = get_persone();
@@ -117,8 +95,8 @@ include __DIR__ . '/../includes/header.php';
         <h4>Aggiungi Persona</h4>
         <form method="post">
             <?php echo csrf_field(); ?>
-            <div class="mb-2"><label class="form-label">Nome*</label><input type="text" class="form-control" name="nome" required></div>
-            <div class="mb-2"><label class="form-label">Cognome*</label><input type="text" class="form-control" name="cognome" required></div>
+            <div class="mb-2"><label class="form-label" for="persona_nome">Nome*</label><input type="text" class="form-control" id="persona_nome" name="nome" required></div>
+            <div class="mb-2"><label class="form-label" for="persona_cognome">Cognome*</label><input type="text" class="form-control" id="persona_cognome" name="cognome" required></div>
             <div class="mb-2"><label class="form-label">Tipo</label>
                 <select name="tipo" class="form-select">
                     <option value="persona">Persona</option>

@@ -22,9 +22,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         require_condominio_access($creaCid);
         $creaUnitaId = (int)($_POST['unita_id'] ?? 0);
         $creaUnita = $creaUnitaId ? get_unita_singola($creaUnitaId) : null;
+        $creaEsercizio = !empty($_POST['esercizio_id']) ? Esercizi::find((int)$_POST['esercizio_id']) : null;
         if (!$creaUnita || (int)$creaUnita['condominio_id'] !== $creaCid) {
             $msg = 'Unita non valida per il condominio selezionato.';
-        } elseif (!empty($_POST['esercizio_id']) && Esercizi::isChiuso((int)$_POST['esercizio_id'])) {
+        } elseif (!$creaEsercizio || (int)$creaEsercizio['condominio_id'] !== $creaCid) {
+            $msg = 'Esercizio non valido per il condominio selezionato.';
+        } elseif (Esercizi::isChiuso((int)$creaEsercizio['id'])) {
             $msg = 'Impossibile: l\'esercizio selezionato e chiuso.';
         } else {
             $id = Rate::create($_POST);
@@ -32,22 +35,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             if ($id) audit_log('create', 'rate', (int)$id);
         }
     } elseif ($azione === 'paga') {
-        $rata = Rate::find((int)$_POST['rata_id']);
+        $rata = Rate::find((int)($_POST['rata_id'] ?? 0));
         if ($rata) require_condominio_access((int)$rata['condominio_id']);
         if ($rata && Esercizi::isChiuso((int)$rata['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = $rata && Rate::registraPagamento((int)$_POST['rata_id'], $_POST);
-            $msg = $ok ? 'Pagamento registrato.' : 'Errore.';
-            if ($ok) audit_log('pagamento', 'rate', (int)$_POST['rata_id'], 'importo=' . ($_POST['importo'] ?? ''));
+            $ok = $rata && Rate::registraPagamento((int)($_POST['rata_id'] ?? 0), $_POST);
+            $msg = $ok ? 'Pagamento registrato.' : 'Errore: rata gia pagata, importo non valido o superiore al residuo.';
+            if ($ok) audit_log('pagamento', 'rate', (int)($_POST['rata_id'] ?? 0), 'importo=' . ($_POST['importo'] ?? ''));
         }
     } elseif ($azione === 'elimina') {
-        $rata = Rate::find((int)$_POST['id']);
+        $rata = Rate::find((int)($_POST['id'] ?? 0));
         if ($rata) require_condominio_access((int)$rata['condominio_id']);
         if ($rata && Esercizi::isChiuso((int)$rata['esercizio_id'])) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = $rata && Rate::delete((int)$_POST['id']);
+            $ok = $rata && Rate::delete((int)($_POST['id'] ?? 0));
             $msg = $ok ? 'Rata eliminata.' : 'Errore.';
         }
     }
@@ -88,7 +91,8 @@ include __DIR__ . '/../includes/header.php';
 <thead><tr><th>ID</th><th>Condominio</th><th>Esercizio</th><th>Unita</th><th>Descrizione</th><th class="text-end">Importo</th><th class="text-end">Pagato</th><th>Scadenza</th><th>Stato</th><th>Azioni</th></tr></thead>
 <tbody>
 <?php foreach ($rate as $r):
-$pagato = Rate::totalePagato((int)$r['id']);
+// pagato/residuo sono precalcolati dalla subquery in Rate::all() (no N+1).
+$pagato = (float)($r['pagato'] ?? 0);
 $residuo = (float)$r['importo'] - $pagato;
 ?>
 <tr>
@@ -113,14 +117,24 @@ $residuo = (float)$r['importo'] - $pagato;
         <?php endif; ?>
     </td>
 </tr>
-<?php if (user_can('rate', 'scrittura') && $r['stato'] !== 'pagata'): ?>
+<?php endforeach; ?>
+</tbody>
+</table>
+</div>
+
+<?php // Modali di pagamento fuori dalla tabella (markup valido).
+if (user_can('rate', 'scrittura')):
+foreach ($rate as $r):
+    if ($r['stato'] === 'pagata') continue;
+    $residuoModal = (float)$r['importo'] - (float)($r['pagato'] ?? 0);
+?>
 <div class="modal fade" id="payModal<?php echo (int)$r['id']; ?>" tabindex="-1">
 <div class="modal-dialog"><div class="modal-content"><form method="post">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="paga"><input type="hidden" name="rata_id" value="<?php echo (int)$r['id']; ?>">
     <div class="modal-header"><h5 class="modal-title">Pagamento rata #<?php echo (int)$r['id']; ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
     <div class="modal-body">
-        <p>Importo rata: &euro; <?php echo format_euro((float)$r['importo']); ?> | Residuo: &euro; <?php echo format_euro($residuo); ?></p>
-        <div class="mb-2"><label class="form-label">Importo*</label><input type="number" step="0.01" name="importo" class="form-control" value="<?php echo number_format($residuo,2,'.',''); ?>" required></div>
+        <p>Importo rata: &euro; <?php echo format_euro((float)$r['importo']); ?> | Residuo: &euro; <?php echo format_euro($residuoModal); ?></p>
+        <div class="mb-2"><label class="form-label">Importo*</label><input type="number" step="0.01" min="0.01" name="importo" class="form-control" value="<?php echo number_format(max(0, $residuoModal),2,'.',''); ?>" required></div>
         <div class="mb-2"><label class="form-label">Data*</label><input type="date" name="data_pagamento" class="form-control" value="<?php echo date('Y-m-d'); ?>" required></div>
         <div class="mb-2"><label class="form-label">Metodo</label>
         <select name="metodo" class="form-select"><option value="bonifico">Bonifico</option><option value="contanti">Contanti</option><option value="assegno">Assegno</option><option value="altro">Altro</option></select></div>
@@ -134,10 +148,7 @@ $residuo = (float)$r['importo'] - $pagato;
     <div class="modal-footer"><button class="btn btn-success">Registra pagamento</button></div>
 </form></div></div>
 </div>
-<?php endif; endforeach; ?>
-</tbody>
-</table>
-</div>
+<?php endforeach; endif; ?>
 
 <?php if (user_can('rate', 'scrittura')): ?>
 <hr>
@@ -157,7 +168,7 @@ $residuo = (float)$r['importo'] - $pagato;
     <?php foreach ($unitaAll as $u): ?><option value="<?php echo (int)$u['id']; ?>" data-condominio="<?php echo (int)$u['condominio_id']; ?>"><?php echo h($u['condominio_nome'].' Sc.'.$u['scala'].' Int.'.$u['interno']); ?></option><?php endforeach; ?>
     </select></div>
     <div class="col-md-2"><label class="form-label">Descrizione*</label><input name="descrizione" class="form-control" required></div>
-    <div class="col-md-1"><label class="form-label">Importo*</label><input type="number" step="0.01" name="importo" class="form-control" required></div>
+    <div class="col-md-1"><label class="form-label">Importo*</label><input type="number" step="0.01" min="0.01" name="importo" class="form-control" required></div>
     <div class="col-md-1"><label class="form-label">Scadenza*</label><input type="date" name="scadenza" class="form-control" required></div>
     <div class="col-auto align-self-end"><button class="btn btn-primary">Crea</button></div>
 </form>

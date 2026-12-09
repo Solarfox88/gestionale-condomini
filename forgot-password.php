@@ -34,7 +34,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
                     ->execute(['email' => $resetKey, 'ip' => $ip]);
             }
         } catch (PDOException $e) {
-            $rateLimited = false;
+            error_log('forgot-password rate limit: ' . $e->getMessage());
+            // 42S02 = tabella login_attempts non ancora migrata: fail-open.
+            // Altri errori DB: fail-closed (richiesta limitata).
+            $rateLimited = ($e->getCode() !== '42S02');
         }
         try {
             $stmt = $pdo->prepare("SELECT id FROM users WHERE email = :email AND status = 'active'");
@@ -60,7 +63,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
                         $baseUrl = rtrim(APP_URL, '/');
                     } else {
                         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-                        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+                        // HTTP_HOST e' controllato dal client: whitelist per
+                        // evitare host header poisoning nei link di reset
+                        $host = $_SERVER['HTTP_HOST'] ?? '';
+                        if (!preg_match('/^[a-z0-9]([a-z0-9.\-]*[a-z0-9])?(:\d{1,5})?$/i', $host)) {
+                            error_log('forgot-password: HTTP_HOST non valido: ' . $host);
+                            $host = 'localhost';
+                        }
                         $baseUrl = $scheme . '://' . $host;
                     }
                     $resetLink = $baseUrl . url('/reset-password.php?token=' . $token);

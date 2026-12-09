@@ -35,7 +35,7 @@ switch ($tipo) {
         global $pdo;
         $tf = tenant_condomini_filter('c');
         if ($tf !== '') {
-            $persone = $pdo->query("SELECT DISTINCT p.* FROM persone p JOIN unita_persone up ON up.persona_id=p.id JOIN unita_immobiliari ui ON ui.id=up.unita_id JOIN condomini c ON c.id=ui.condominio_id WHERE p.deleted_at IS NULL" . $tf . " ORDER BY p.cognome,p.nome")->fetchAll(PDO::FETCH_ASSOC);
+            $persone = $pdo->query("SELECT DISTINCT p.* FROM persone p JOIN unita_persone up ON up.persona_id=p.id JOIN unita_immobiliari ui ON ui.id=up.unita_id AND ui.deleted_at IS NULL JOIN condomini c ON c.id=ui.condominio_id WHERE p.deleted_at IS NULL" . $tf . " ORDER BY p.cognome,p.nome")->fetchAll(PDO::FETCH_ASSOC);
         } else {
             $persone = get_persone();
         }

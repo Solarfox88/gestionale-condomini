@@ -13,6 +13,7 @@ if ($msg === 'eliminata') $msg = 'Assemblea eliminata.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('assemblee', 'scrittura');
+    require_condominio_access((int)($_POST['condominio_id'] ?? 0));
     $id = Assemblee::create($_POST);
     $msg = $id ? 'Assemblea creata.' : 'Errore.';
     if ($id) audit_log('create', 'assemblee', (int)$id);

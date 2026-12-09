@@ -18,7 +18,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('esercizi', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'aggiorna') {
-        if (Preventivi::update($id, $_POST)) {
+        $motivo = (($_POST['stato'] ?? 'bozza') === 'approvato') ? Preventivi::motivoBloccoApprovazione($id) : null;
+        if ($motivo) {
+            $msg = $motivo;
+        } elseif (Preventivi::update($id, $_POST)) {
             $msg = 'Preventivo aggiornato.';
             $preventivo = Preventivi::find($id);
             audit_log('update', 'preventivi', $id);
@@ -30,16 +33,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $msg = $vid ? 'Voce aggiunta.' : 'Errore.';
     } elseif ($azione === 'aggiorna_voce') {
         // La voce deve appartenere a questo preventivo.
-        $ok = Preventivi::updateVoce((int)$_POST['voce_id'], $_POST, $id);
+        $ok = Preventivi::updateVoce((int)($_POST['voce_id'] ?? 0), $_POST, $id);
         $msg = $ok ? 'Voce aggiornata.' : 'Errore.';
     } elseif ($azione === 'elimina_voce') {
-        $ok = Preventivi::deleteVoce((int)$_POST['voce_id'], $id);
+        $ok = Preventivi::deleteVoce((int)($_POST['voce_id'] ?? 0), $id);
         $msg = $ok ? 'Voce eliminata.' : 'Errore.';
     } elseif ($azione === 'approva') {
-        if (Preventivi::update($id, ['titolo' => $preventivo['titolo'], 'stato' => 'approvato', 'note' => $preventivo['note']])) {
+        $motivo = Preventivi::motivoBloccoApprovazione($id);
+        if ($motivo) {
+            $msg = $motivo;
+        } elseif (Preventivi::update($id, ['titolo' => $preventivo['titolo'], 'stato' => 'approvato', 'note' => $preventivo['note']])) {
             $msg = 'Preventivo approvato.';
             $preventivo = Preventivi::find($id);
             audit_log('approva', 'preventivi', $id);
+        } else {
+            $msg = 'Errore durante l\'approvazione.';
         }
     }
 }

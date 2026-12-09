@@ -10,6 +10,13 @@ require_permission('amministrazione', 'lettura');
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('amministrazione', 'scrittura');
+    // I ruoli sono globali (condivisi da tutti gli studi, inclusi i ruoli di
+    // sistema e super_admin): ogni scrittura e' riservata al super_admin.
+    if (!is_super_admin()) {
+        header('HTTP/1.1 403 Forbidden');
+        echo 'Operazione riservata al super admin.';
+        exit;
+    }
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $nome = trim($_POST['nome'] ?? '');
@@ -71,7 +78,7 @@ include __DIR__ . '/../includes/header.php';
     <td><code><?php echo h($r['slug']); ?></code></td>
     <td><?php echo $r['is_system'] ? '<span class="badge bg-secondary">Sistema</span>' : '<span class="badge bg-primary">Custom</span>'; ?></td>
     <td>
-        <?php if (!$r['is_system']): ?>
+        <?php if (!$r['is_system'] && is_super_admin()): ?>
         <form method="post" class="d-inline">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="azione" value="elimina">
@@ -85,6 +92,7 @@ include __DIR__ . '/../includes/header.php';
 </tbody>
 </table>
 
+<?php if (is_super_admin()): ?>
 <h5>Nuovo ruolo</h5>
 <form method="post">
     <?php echo csrf_field(); ?>
@@ -94,11 +102,13 @@ include __DIR__ . '/../includes/header.php';
     <div class="mb-2"><textarea name="descrizione" class="form-control form-control-sm" rows="2" placeholder="Descrizione"></textarea></div>
     <button class="btn btn-primary btn-sm">Crea</button>
 </form>
+<?php endif; ?>
 </div>
 
 <div class="col-md-8">
 <?php if ($editRuolo): ?>
 <h4>Permessi: <?php echo h($editRuolo['nome']); ?></h4>
+<?php if (is_super_admin()): ?>
 <form method="post">
     <?php echo csrf_field(); ?>
     <input type="hidden" name="azione" value="permessi">
@@ -127,6 +137,9 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <button class="btn btn-primary btn-sm">Salva permessi</button>
 </form>
+<?php else: ?>
+<p class="text-muted">Solo il super admin puo modificare i permessi dei ruoli.</p>
+<?php endif; ?>
 <?php else: ?>
 <p class="text-muted">Seleziona un ruolo dalla lista per gestire i permessi.</p>
 <?php endif; ?>

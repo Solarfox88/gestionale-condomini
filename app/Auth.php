@@ -22,7 +22,11 @@ function login_user(string $email, string $password): bool
             'name' => $user['name'],
             'email' => $user['email'],
             'role' => $user['role'],
+            // versione sessione per invalidazione globale (migrations/10):
+            // se la colonna non esiste ancora, resta 0 e il check e' fail-safe
+            'session_version' => (int)($user['session_version'] ?? 0),
         ];
+        $_SESSION['last_activity'] = time();
         $upd = $pdo->prepare('UPDATE users SET last_login_at=NOW() WHERE id=:id');
         $upd->execute(['id' => $user['id']]);
         audit_log('login', 'users', (int)$user['id']);
@@ -53,8 +57,11 @@ function login_too_many_attempts(string $email, string $ip): bool
         $stmtAcc->execute(['email' => $email]);
         return (int)$stmtAcc->fetchColumn() >= 10;
     } catch (PDOException $e) {
-        // Tabella non ancora migrata: non bloccare il login
-        return false;
+        error_log('login_too_many_attempts: ' . $e->getMessage());
+        // 42S02 = tabella login_attempts non ancora migrata: fail-open.
+        // Altri errori DB: fail-closed (blocca il login) per non disattivare
+        // il throttle in caso di problemi al database.
+        return $e->getCode() !== '42S02';
     }
 }
 
@@ -70,7 +77,9 @@ function login_record_failed_attempt(string $email, string $ip): void
         // Pulizia opportunistica dei tentativi piu vecchi di 24 ore
         $pdo->exec("DELETE FROM login_attempts WHERE attempted_at < (NOW() - INTERVAL 24 HOUR)");
     } catch (PDOException $e) {
-        // Tabella non ancora migrata
+        // Tabella non ancora migrata o errore DB: il tentativo non viene
+        // tracciato (il check corrispondente e' fail-closed, vedi sopra)
+        error_log('login_record_failed_attempt: ' . $e->getMessage());
     }
 }
 
@@ -85,6 +94,7 @@ function login_clear_attempts(string $email, string $ip): void
         $stmt->execute(['email' => $email, 'ip' => $ip]);
     } catch (PDOException $e) {
         // Tabella non ancora migrata
+        error_log('login_clear_attempts: ' . $e->getMessage());
     }
 }
 
@@ -121,7 +131,39 @@ function register_user(array $data)
  */
 function is_logged_in(): bool
 {
-    return isset($_SESSION['user']);
+    if (!isset($_SESSION['user'])) return false;
+
+    // Idle timeout sliding: oltre 3600s di inattivita' la sessione scade
+    $now = time();
+    if (isset($_SESSION['last_activity']) && ($now - (int)$_SESSION['last_activity']) > 3600) {
+        logout_user();
+        return false;
+    }
+    $_SESSION['last_activity'] = $now;
+
+    // Verifica (una sola volta per request) che l'utente sia ancora attivo e
+    // che session_version non sia stato incrementato (invalidazione globale).
+    // Fail-safe: se la colonna non esiste ancora si mantiene il comportamento
+    // precedente (sessione valida).
+    static $validated = null;
+    if ($validated === null) {
+        $validated = true;
+        try {
+            global $pdo;
+            $stmt = $pdo->prepare("SELECT status, session_version FROM users WHERE id = :id");
+            $stmt->execute(['id' => (int)$_SESSION['user']['id']]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row
+                || $row['status'] !== 'active'
+                || (int)$row['session_version'] !== (int)($_SESSION['user']['session_version'] ?? 0)) {
+                logout_user();
+                $validated = false;
+            }
+        } catch (PDOException $e) {
+            // Colonna session_version non ancora migrata: comportamento precedente
+        }
+    }
+    return $validated;
 }
 
 /**
@@ -170,6 +212,9 @@ function require_login(): void
 function require_admin(): void
 {
     if (!is_admin()) {
+        if (function_exists('http_error_page')) {
+            http_error_page(403, 'Accesso negato.');
+        }
         header('HTTP/1.1 403 Forbidden');
         echo 'Accesso negato';
         exit;
@@ -191,6 +236,16 @@ function change_password(int $userId, string $currentPassword, string $newPasswo
     $hash = password_hash($newPassword, PASSWORD_DEFAULT);
     $upd = $pdo->prepare('UPDATE users SET password_hash=:hash, updated_at=NOW() WHERE id=:id');
     $upd->execute(['hash' => $hash, 'id' => $userId]);
+    // Invalida le altre sessioni dell'utente (fail-safe se colonna assente);
+    // la sessione corrente resta valida aggiornando la versione memorizzata.
+    try {
+        $pdo->prepare('UPDATE users SET session_version = session_version + 1 WHERE id=:id')
+            ->execute(['id' => $userId]);
+        if (isset($_SESSION['user']) && (int)$_SESSION['user']['id'] === $userId) {
+            $_SESSION['user']['session_version'] = (int)($_SESSION['user']['session_version'] ?? 0) + 1;
+        }
+    } catch (PDOException $e) {
+    }
     audit_log('change_password', 'users', $userId);
     return true;
 }

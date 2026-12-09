@@ -17,6 +17,16 @@ $msg = '';
 $currentUid = (int)($_SESSION['user']['id'] ?? 0);
 $currentStudioId = current_studio_id();
 
+// Cambi di status/ruolo invalidano le sessioni esistenti dell'utente
+// (fail-safe se la colonna session_version non e' stata migrata).
+$bumpSessionVersion = function (int $uid) use ($pdo): void {
+    try {
+        $pdo->prepare("UPDATE users SET session_version = session_version + 1 WHERE id = :id")
+            ->execute(['id' => $uid]);
+    } catch (PDOException $e) {
+    }
+};
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('amministrazione', 'scrittura');
     $azione = $_POST['azione'] ?? 'aggiorna_utente';
@@ -29,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             if (!user_in_my_tenant($userId)) {
                 $msg = 'Utente non accessibile per il tuo studio.';
             } elseif (update_user_role_status($userId, $role, $status)) {
+                $bumpSessionVersion($userId);
                 audit_log('update', 'users', $userId, 'role=' . $role . ' status=' . $status);
                 $msg = 'Utente aggiornato con successo.';
             } else {
@@ -43,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             } else {
             $stmt = $pdo->prepare("UPDATE users SET status='active', updated_at=NOW() WHERE id=:id AND status='pending'");
             if ($stmt->execute(['id' => $userId])) {
+                $bumpSessionVersion($userId);
                 audit_log('approve', 'users', $userId, 'status=active');
                 $msg = 'Utente approvato e attivato.';
             } else {
@@ -58,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             } else {
             $stmt = $pdo->prepare("UPDATE users SET status='inactive', updated_at=NOW() WHERE id=:id AND status='pending'");
             if ($stmt->execute(['id' => $userId])) {
+                $bumpSessionVersion($userId);
                 audit_log('reject', 'users', $userId, 'status=inactive');
                 $msg = 'Richiesta utente respinta.';
             } else {
@@ -112,6 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Il ruolo super admin non e assegnabile.';
         } elseif ($currentStudioId && $userId > 0 && $ruoloId > 0) {
             if (Studi::updateUserRole($currentStudioId, $userId, $ruoloId)) {
+                $bumpSessionVersion($userId);
                 audit_log('update', 'studio_users', $currentStudioId, 'user_id=' . $userId . ' ruolo_id=' . $ruoloId);
                 $msg = 'Ruolo studio aggiornato.';
             } else {
@@ -153,6 +167,7 @@ if (!is_super_admin()) {
     $ruoli = array_values(array_filter($ruoli, fn($r) => ($r['slug'] ?? '') !== 'super_admin'));
 }
 $studioMembers = $currentStudioId ? Studi::getUsers($currentStudioId) : [];
+$canWrite = user_can('amministrazione', 'scrittura');
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -177,6 +192,7 @@ include __DIR__ . '/../includes/header.php';
                 <td><?php echo h($pu['email']); ?></td>
                 <td><?php echo h($pu['created_at']); ?></td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="approva_utente">
@@ -189,6 +205,7 @@ include __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="user_id" value="<?php echo (int)$pu['id']; ?>">
                         <button class="btn btn-sm btn-outline-danger" onclick="return confirm('Respingere questa richiesta?')">Respingi</button>
                     </form>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -209,6 +226,7 @@ include __DIR__ . '/../includes/header.php';
                 <td><?php echo h($pa['relation_type']); ?></td>
                 <td><?php echo h($pa['created_at']); ?></td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="approva_associazione">
@@ -221,6 +239,7 @@ include __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="associazione_id" value="<?php echo (int)$pa['id']; ?>">
                         <button class="btn btn-sm btn-outline-danger" onclick="return confirm('Respingere questa associazione?')">Respingi</button>
                     </form>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -231,6 +250,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 <?php endif; ?>
 
+<?php if ($canWrite): ?>
 <div class="card mb-4">
     <div class="card-header"><strong>Associa utente a condominio (approvazione diretta)</strong></div>
     <div class="card-body">
@@ -276,6 +296,7 @@ include __DIR__ . '/../includes/header.php';
         </form>
     </div>
 </div>
+<?php endif; ?>
 
 <?php if ($currentStudioId): ?>
 <div class="card mb-4">
@@ -290,6 +311,7 @@ include __DIR__ . '/../includes/header.php';
                 <td><?php echo h($sm['name']); ?></td>
                 <td><?php echo h($sm['email']); ?></td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="aggiorna_ruolo_studio">
@@ -300,12 +322,16 @@ include __DIR__ . '/../includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </form>
+                    <?php else: ?>
+                    <?php echo h($sm['ruolo_nome'] ?? '-'); ?>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
         <?php else: ?><p class="text-muted small">Nessun membro nello studio corrente.</p><?php endif; ?>
+        <?php if ($canWrite): ?>
         <form method="post" class="row g-2 align-items-end">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="azione" value="aggiungi_a_studio">
@@ -326,6 +352,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <div class="col-auto"><button class="btn btn-sm btn-primary">Aggiungi allo studio</button></div>
         </form>
+        <?php endif; ?>
         <p class="text-muted small mt-2 mb-0">La gestione completa membri/ruoli di tutti gli studi resta in <a href="studi.php">Gestione Studi</a>.</p>
     </div>
 </div>
@@ -377,6 +404,7 @@ include __DIR__ . '/../includes/header.php';
                 </td>
                 <td><?php echo htmlspecialchars($u['created_at']); ?></td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-flex gap-1 align-items-center">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="aggiorna_utente">
@@ -395,6 +423,7 @@ include __DIR__ . '/../includes/header.php';
                         </select>
                         <button class="btn btn-sm btn-primary">Salva</button>
                     </form>
+                    <?php endif; ?>
                 </td>
             </tr>
         <?php endforeach; ?>

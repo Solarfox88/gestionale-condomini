@@ -3,6 +3,28 @@ require_once __DIR__ . '/../config/config.php';
 
 class Tickets
 {
+    /**
+     * Clausola WHERE per gli utenti con ruolo 'fornitore' (legacy users.role
+     * oppure ruolo studio): vedono solo i ticket assegnati alla propria
+     * persona (ticket.assegnato_a -> persone.id; collegamento persona<->utente
+     * via unita_persone.user_id oppure email).
+     */
+    private static function fornitoreFilter(array &$params): string
+    {
+        $uid = (int)($_SESSION['user']['id'] ?? 0);
+        if ($uid <= 0) return '';
+        require_once __DIR__ . '/Ruoli.php';
+        $isFornitore = (($_SESSION['user']['role'] ?? '') === 'fornitore')
+            || Ruoli::getUserRoleSlug($uid) === 'fornitore';
+        if (!$isFornitore) return '';
+        $params['fuid1'] = $uid;
+        $params['fuid2'] = $uid;
+        return ' AND t.assegnato_a IN (
+            SELECT up.persona_id FROM unita_persone up WHERE up.user_id = :fuid1
+            UNION SELECT pf.id FROM persone pf JOIN users uf ON uf.email = pf.email WHERE uf.id = :fuid2
+        )';
+    }
+
     public static function all(array $filters = []): array
     {
         global $pdo;
@@ -14,6 +36,7 @@ class Tickets
         $tf = tenant_condomini_filter();
         if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
+        $ff = self::fornitoreFilter($params);
         if (!empty($filters['condominio_id'])) {
             $where[] = 't.condominio_id=:cid';
             $params['cid'] = (int)$filters['condominio_id'];
@@ -33,6 +56,7 @@ class Tickets
         if ($where) {
             $sql .= ' WHERE ' . implode(' AND ', $where);
         }
+        $sql .= $ff;
         $sql .= ' ORDER BY t.updated_at DESC';
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
@@ -42,8 +66,11 @@ class Tickets
     public static function find(int $id): ?array
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT t.*, c.nome AS condominio_nome, u.name AS autore_nome, pa.nome AS assegnato_nome, pa.cognome AS assegnato_cognome FROM ticket t JOIN condomini c ON c.id=t.condominio_id JOIN users u ON u.id=t.aperto_da LEFT JOIN persone pa ON pa.id=t.assegnato_a WHERE t.id=:id');
-        $stmt->execute(['id' => $id]);
+        $params = ['id' => $id];
+        $sql = 'SELECT t.*, c.nome AS condominio_nome, u.name AS autore_nome, pa.nome AS assegnato_nome, pa.cognome AS assegnato_cognome FROM ticket t JOIN condomini c ON c.id=t.condominio_id JOIN users u ON u.id=t.aperto_da LEFT JOIN persone pa ON pa.id=t.assegnato_a WHERE t.id=:id'
+            . self::fornitoreFilter($params);
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
     }

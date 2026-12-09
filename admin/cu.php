@@ -13,32 +13,65 @@ $anno = (int)($_GET['anno'] ?? (date('Y') - 1));
 $condominioId = !empty($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
 $condomini = get_condomini();
 
-// Riepilogo per fornitore
-$fornitori = FornitoriFiscale::fornitori();
-$riepilogo = [];
-foreach ($fornitori as $f) {
-    $ritenute = RitenuteFiscali::perFornitoreAnno((int)$f['id'], $anno, $condominioId);
-    if (!empty($ritenute)) {
-        $totLordo = 0;
-        $totImponibile = 0;
-        $totRitenuta = 0;
-        $totNetto = 0;
-        foreach ($ritenute as $r) {
-            $totLordo += (float)$r['importo_lordo'];
-            $totImponibile += (float)$r['imponibile_ritenuta'];
-            $totRitenuta += (float)$r['importo_ritenuta'];
-            $totNetto += (float)$r['netto_pagare'];
+// Anti CSV formula injection: celle di testo che iniziano con =,+,-,@ vengono
+// prefisse con un apostrofo (valori numerici lasciati invariati)
+if (!function_exists('csv_safe')) {
+    function csv_safe($v) {
+        if (is_string($v) && $v !== '') {
+            $t = ltrim($v);
+            if ($t !== '' && in_array($t[0], ['=', '+', '-', '@'], true) && !is_numeric($t)) {
+                return "'" . $v;
+            }
         }
-        $riepilogo[] = [
-            'fornitore' => $f,
-            'ritenute' => $ritenute,
-            'totale_lordo' => $totLordo,
-            'totale_imponibile' => $totImponibile,
-            'totale_ritenuta' => $totRitenuta,
-            'totale_netto' => $totNetto,
-            'num_fatture' => count($ritenute),
-        ];
+        return $v;
     }
+}
+
+// Riepilogo per fornitore: una sola query per tutte le ritenute dell'anno
+// (niente N+1), raggruppate lato PHP per fornitore.
+$fornitori = FornitoriFiscale::fornitori();
+$fornitoriPerId = [];
+foreach ($fornitori as $f) {
+    $fornitoriPerId[(int)$f['id']] = $f;
+}
+// Ritenute senza data_pagamento_fattura: escluse dal riepilogo (non
+// attribuibili a un anno) ma segnalate come "dato mancante"
+$mancantiPag = RitenuteFiscali::senzaDataPagamento($condominioId);
+
+$ritenutePerFornitore = [];
+foreach (RitenuteFiscali::perAnno($anno, $condominioId) as $r) {
+    $ritenutePerFornitore[(int)$r['fornitore_id']][] = $r;
+}
+$riepilogo = [];
+foreach ($ritenutePerFornitore as $fornitoreId => $ritenute) {
+    $f = $fornitoriPerId[$fornitoreId] ?? null;
+    if (!$f) {
+        // Fornitore non in anagrafica fiscale: carica comunque i dati persona
+        // minimi per non perdere ritenute nel riepilogo
+        $f = ['id' => $fornitoreId, 'cognome' => '', 'nome' => '', 'ragione_sociale' => 'Fornitore #' . $fornitoreId,
+              'codice_fiscale' => null, 'partita_iva' => null, 'causale_pagamento' => null, 'aliquota_ritenuta' => null];
+    }
+    $totLordo = 0;
+    $totImponibile = 0;
+    $totRitenuta = 0;
+    $totNetto = 0;
+    foreach ($ritenute as $r) {
+        $totLordo += (float)$r['importo_lordo'];
+        $totImponibile += (float)$r['imponibile_ritenuta'];
+        $totRitenuta += (float)$r['importo_ritenuta'];
+        $totNetto += (float)$r['netto_pagare'];
+    }
+    $riepilogo[] = [
+        'fornitore' => $f,
+        'ritenute' => $ritenute,
+        'totale_lordo' => $totLordo,
+        'totale_imponibile' => $totImponibile,
+        'totale_ritenuta' => $totRitenuta,
+        'totale_netto' => $totNetto,
+        'num_fatture' => count($ritenute),
+        'mancanti_pagamento' => $mancantiPag[$fornitoreId] ?? 0,
+        'manca_cf_piva' => empty($f['codice_fiscale']) && empty($f['partita_iva']),
+    ];
 }
 
 // CSV export CU
@@ -50,7 +83,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'cu') {
     fputcsv($out, ['Fornitore','CF/PIVA','Ragione Sociale','N.Fatture','Totale Lordo','Totale Imponibile','Totale Ritenute','Totale Netto','Causale'], ';');
     foreach ($riepilogo as $r) {
         $f = $r['fornitore'];
-        fputcsv($out, [
+        fputcsv($out, array_map('csv_safe', [
             $f['cognome'] . ' ' . $f['nome'],
             $f['codice_fiscale'] ?? $f['partita_iva'],
             $f['ragione_sociale'],
@@ -60,7 +93,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'cu') {
             $r['totale_ritenuta'],
             $r['totale_netto'],
             $f['causale_pagamento'] ?? 'A',
-        ], ';');
+        ]), ';');
     }
     fclose($out);
     exit;
@@ -77,7 +110,7 @@ if (isset($_GET['export']) && $_GET['export'] === '770') {
         $f = $r['fornitore'];
         $versate = 0;
         foreach ($r['ritenute'] as $rit) { if ($rit['stato'] === 'versata') $versate += (float)$rit['importo_ritenuta']; }
-        fputcsv($out, [
+        fputcsv($out, array_map('csv_safe', [
             $f['codice_fiscale'] ?? '',
             $f['ragione_sociale'] ?: $f['cognome'],
             $f['ragione_sociale'] ? '' : $f['nome'],
@@ -88,7 +121,7 @@ if (isset($_GET['export']) && $_GET['export'] === '770') {
             $f['aliquota_ritenuta'] ?? 20,
             $r['totale_ritenuta'],
             $versate,
-        ], ';');
+        ]), ';');
     }
     fclose($out);
     exit;
@@ -123,9 +156,13 @@ include __DIR__ . '/../includes/header.php';
 <?php if (empty($riepilogo)): ?>
 <p class="text-muted">Nessun dato fiscale per l'anno <?php echo $anno; ?>.</p>
 <?php else: ?>
+<?php $totMancanti = array_sum(array_column($riepilogo, 'mancanti_pagamento')); ?>
+<?php if ($totMancanti > 0): ?>
+<div class="alert alert-warning"><strong>Attenzione:</strong> <?php echo (int)$totMancanti; ?> ritenute senza data pagamento fattura sono escluse dal riepilogo (principio di cassa). Completare il dato per includerle.</div>
+<?php endif; ?>
 <table class="table table-striped">
     <thead>
-        <tr><th>Fornitore</th><th>CF / P.IVA</th><th>N. Fatture</th><th>Totale lordo</th><th>Imponibile</th><th>Ritenute</th><th>Netto pagato</th></tr>
+        <tr><th>Fornitore</th><th>CF / P.IVA</th><th>N. Fatture</th><th>Totale lordo</th><th>Imponibile</th><th>Ritenute</th><th>Netto pagato</th><th>Dati mancanti</th></tr>
     </thead>
     <tbody>
     <?php $grandTotLordo = 0; $grandTotRit = 0; ?>
@@ -139,11 +176,15 @@ include __DIR__ . '/../includes/header.php';
         <td class="text-end">&euro; <?php echo number_format($r['totale_imponibile'], 2, ',', '.'); ?></td>
         <td class="text-end">&euro; <?php echo number_format($r['totale_ritenuta'], 2, ',', '.'); ?></td>
         <td class="text-end">&euro; <?php echo number_format($r['totale_netto'], 2, ',', '.'); ?></td>
+        <td>
+            <?php if ($r['manca_cf_piva']): ?><span class="badge bg-danger">CF/P.IVA mancante</span><?php endif; ?>
+            <?php if ($r['mancanti_pagamento'] > 0): ?><span class="badge bg-warning text-dark"><?php echo (int)$r['mancanti_pagamento']; ?> senza data pagamento</span><?php endif; ?>
+        </td>
     </tr>
     <?php endforeach; ?>
     </tbody>
     <tfoot>
-        <tr class="fw-bold"><td colspan="3">TOTALI</td><td class="text-end">&euro; <?php echo number_format($grandTotLordo, 2, ',', '.'); ?></td><td></td><td class="text-end">&euro; <?php echo number_format($grandTotRit, 2, ',', '.'); ?></td><td></td></tr>
+        <tr class="fw-bold"><td colspan="3">TOTALI</td><td class="text-end">&euro; <?php echo number_format($grandTotLordo, 2, ',', '.'); ?></td><td></td><td class="text-end">&euro; <?php echo number_format($grandTotRit, 2, ',', '.'); ?></td><td colspan="2"></td></tr>
     </tfoot>
 </table>
 <?php endif; ?>

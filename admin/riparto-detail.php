@@ -42,14 +42,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             if ($ok) audit_log('genera_rate', 'riparti', $id);
         }
     } elseif ($azione === 'escludi') {
-        $unitaId = (int)$_POST['unita_id'];
+        $unitaId = (int)($_POST['unita_id'] ?? 0);
         Riparti::toggleEsclusione($id, $unitaId);
         Riparti::calcola($id);
         $riparto = Riparti::find($id);
         $msg = 'Esclusione aggiornata e quote ricalcolate.';
     } elseif ($azione === 'rettifica') {
-        $detId = (int)$_POST['dettaglio_id'];
-        $nuovoImporto = (float)$_POST['nuovo_importo'];
+        $detId = (int)($_POST['dettaglio_id'] ?? 0);
+        $nuovoImporto = (float)($_POST['nuovo_importo'] ?? 0);
         // La riga di dettaglio deve appartenere a questo riparto.
         global $pdo;
         $own = $pdo->prepare('SELECT COUNT(*) FROM riparti_dettaglio WHERE id = :id AND riparto_id = :rid');
@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Errore: quota non appartenente a questo riparto.';
         }
     } elseif ($azione === 'reset_rettifica') {
-        $detId = (int)$_POST['dettaglio_id'];
+        $detId = (int)($_POST['dettaglio_id'] ?? 0);
         global $pdo;
         $pdo->prepare('UPDATE riparti_dettaglio SET importo_rettificato = NULL WHERE id = :id AND riparto_id = :rid')->execute(['id' => $detId, 'rid' => $id]);
         $msg = 'Rettifica rimossa.';
@@ -75,15 +75,20 @@ $totaleMillesimi = 0;
 $totaleMillNonEscl = 0;
 foreach ($dettaglio as $d) {
     $totaleQuote += (float)$d['importo'];
-    $totaleEffettivo += Riparti::importoEffettivo($d);
+    // Il totale effettivo esclude le righe escluse e usa il rettificato solo
+    // per righe non escluse (allineato a generaRate, che le salta).
+    if (!$d['esclusa']) {
+        $totaleEffettivo += Riparti::importoEffettivo($d);
+        $totaleMillNonEscl += (float)$d['millesimi'];
+    }
     $totaleMillesimi += (float)$d['millesimi'];
-    if (!$d['esclusa']) $totaleMillNonEscl += (float)$d['millesimi'];
 }
 $differenza = (float)$riparto['importo_totale'] - $totaleEffettivo;
 $rateGenerate = Riparti::rateGenerate($id);
 
 // Export CSV
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    require_permission('import_export', 'lettura');
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename=riparto_' . $id . '.csv');
     $out = fopen('php://output', 'w');
@@ -109,8 +114,12 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2>Riparto #<?php echo (int)$riparto['id']; ?> &mdash; <?php echo h($riparto['descrizione']); ?> <?php echo stato_badge($riparto['stato']); ?></h2>
     <div>
+        <?php if (user_can('import_export', 'lettura')): ?>
         <a href="<?php echo url('/admin/riparto-detail.php?id=' . $id . '&export=csv'); ?>" class="btn btn-outline-success btn-sm">Esporta CSV</a>
+        <?php endif; ?>
+        <?php if (user_can('stampe', 'lettura')): ?>
         <a href="stampa-riparto.php?id=<?php echo $id; ?>" class="btn btn-outline-info btn-sm" target="_blank">Stampa Riparto</a>
+        <?php endif; ?>
         <a href="<?php echo url('/admin/riparti.php'); ?>" class="btn btn-outline-secondary btn-sm">Indietro</a>
     </div>
 </div>
@@ -216,7 +225,8 @@ include __DIR__ . '/../includes/header.php';
 </thead>
 <tbody>
 <?php foreach ($dettaglio as $d):
-    $effettivo = Riparti::importoEffettivo($d);
+    // Per le righe escluse la quota effettiva e' 0 (come in generaRate).
+    $effettivo = $d['esclusa'] ? 0.0 : Riparti::importoEffettivo($d);
 ?>
 <tr class="<?php echo $d['esclusa'] ? 'table-secondary text-decoration-line-through' : ''; ?>">
     <td><?php echo h($d['scala'] ?? ''); ?></td>
@@ -236,7 +246,7 @@ include __DIR__ . '/../includes/header.php';
         <?php if (!$d['esclusa']): ?>
         <form method="post" class="d-inline">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="rettifica"><input type="hidden" name="dettaglio_id" value="<?php echo (int)$d['id']; ?>">
-            <input type="number" step="0.01" name="nuovo_importo" value="<?php echo format_euro($effettivo); ?>" class="form-control form-control-sm d-inline" style="width:100px">
+            <input type="number" step="0.01" name="nuovo_importo" value="<?php echo number_format($effettivo, 2, '.', ''); ?>" class="form-control form-control-sm d-inline" style="width:100px">
             <button class="btn btn-sm btn-outline-primary">Rettifica</button>
         </form>
         <?php if ($d['importo_rettificato'] !== null): ?>

@@ -7,7 +7,9 @@ class Rate
     {
         global $pdo;
         $sql = 'SELECT r.*, c.nome AS condominio_nome, e.nome AS esercizio_nome,
-                ui.scala, ui.piano, ui.interno
+                ui.scala, ui.piano, ui.interno,
+                COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0) AS pagato,
+                r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0) AS residuo
                 FROM rate r
                 JOIN condomini c ON c.id=r.condominio_id
                 JOIN esercizi e ON e.id=r.esercizio_id
@@ -40,38 +42,106 @@ class Rate
     public static function create(array $data)
     {
         global $pdo;
+        if ((float)($data['importo'] ?? 0) <= 0) return false;
+        // La scadenza deve essere una data valida in formato Y-m-d.
+        $scadenza = trim((string)($data['scadenza'] ?? ''));
+        $dt = \DateTime::createFromFormat('Y-m-d', $scadenza);
+        if (!$dt || $dt->format('Y-m-d') !== $scadenza) return false;
+        // Esercizio e unita devono appartenere al condominio indicato.
+        $condominioId = (int)($data['condominio_id'] ?? 0);
+        $esercizioId = (int)($data['esercizio_id'] ?? 0);
+        $unitaId = (int)($data['unita_id'] ?? 0);
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM esercizi WHERE id=:id AND condominio_id=:cid');
+        $chk->execute(['id' => $esercizioId, 'cid' => $condominioId]);
+        if ((int)$chk->fetchColumn() === 0) return false;
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM unita_immobiliari WHERE id=:id AND condominio_id=:cid AND deleted_at IS NULL');
+        $chk->execute(['id' => $unitaId, 'cid' => $condominioId]);
+        if ((int)$chk->fetchColumn() === 0) return false;
         $stmt = $pdo->prepare('INSERT INTO rate (esercizio_id,condominio_id,unita_id,descrizione,importo,scadenza,stato) VALUES (:esercizio_id,:condominio_id,:unita_id,:descrizione,:importo,:scadenza,:stato)');
         $ok = $stmt->execute([
-            'esercizio_id' => (int)$data['esercizio_id'],
-            'condominio_id' => (int)$data['condominio_id'],
-            'unita_id' => (int)$data['unita_id'],
-            'descrizione' => trim($data['descrizione']),
+            'esercizio_id' => $esercizioId,
+            'condominio_id' => $condominioId,
+            'unita_id' => $unitaId,
+            'descrizione' => trim((string)($data['descrizione'] ?? '')),
             'importo' => (float)$data['importo'],
-            'scadenza' => $data['scadenza'],
+            'scadenza' => $scadenza,
             'stato' => $data['stato'] ?? 'da_pagare'
         ]);
         return $ok ? $pdo->lastInsertId() : false;
     }
 
+    /**
+     * Registra un pagamento sulla rata e, nella stessa transazione, il
+     * movimento di entrata corrispondente in prima nota: senza il movimento
+     * la quadratura dell'esercizio risulta sempre "non coerente".
+     * La rata viene bloccata con SELECT ... FOR UPDATE e si rifiuta il
+     * pagamento se la rata e' gia' pagata, se l'importo non e' positivo o se
+     * supera il residuo (tolleranza 0.01 per gli arrotondamenti).
+     */
     public static function registraPagamento(int $rataId, array $data): bool
     {
         global $pdo;
-        $rata = self::find($rataId);
-        if (!$rata || !empty($rata['deleted_at'])) return false;
-        if ((float)$data['importo'] <= 0) return false;
-        if ($rata['stato'] === 'pagata') return false;
+        $importo = (float)($data['importo'] ?? 0);
+        if ($importo <= 0) return false;
+
         $pdo->beginTransaction();
         try {
+            // Lock della rata per tutta la transazione.
+            $lock = $pdo->prepare('SELECT stato, importo FROM rate WHERE id=:id AND deleted_at IS NULL FOR UPDATE');
+            $lock->execute(['id' => $rataId]);
+            $rata = $lock->fetch(PDO::FETCH_ASSOC);
+            if (!$rata || $rata['stato'] === 'pagata') {
+                $pdo->rollBack();
+                return false;
+            }
+            $stmtPagato = $pdo->prepare('SELECT COALESCE(SUM(importo),0) FROM pagamenti WHERE rata_id=:id AND deleted_at IS NULL');
+            $stmtPagato->execute(['id' => $rataId]);
+            $residuo = (float)$rata['importo'] - (float)$stmtPagato->fetchColumn();
+            if ($importo - $residuo > 0.01) {
+                $pdo->rollBack();
+                return false;
+            }
+
             $stmt = $pdo->prepare('INSERT INTO pagamenti (rata_id,persona_id,data_pagamento,importo,metodo,riferimento,note) VALUES (:rata_id,:persona_id,:data_pagamento,:importo,:metodo,:riferimento,:note)');
             $stmt->execute([
                 'rata_id' => $rataId,
                 'persona_id' => !empty($data['persona_id']) ? (int)$data['persona_id'] : null,
                 'data_pagamento' => $data['data_pagamento'],
-                'importo' => (float)$data['importo'],
-                'metodo' => trim($data['metodo'] ?? ''),
-                'riferimento' => trim($data['riferimento'] ?? ''),
-                'note' => trim($data['note'] ?? '')
+                'importo' => $importo,
+                'metodo' => trim((string)($data['metodo'] ?? '')),
+                'riferimento' => trim((string)($data['riferimento'] ?? '')),
+                'note' => trim((string)($data['note'] ?? ''))
             ]);
+            $pagamentoId = (int)$pdo->lastInsertId();
+
+            // Dati completi della rata per il movimento di entrata.
+            $full = $pdo->prepare('SELECT esercizio_id, condominio_id, unita_id, descrizione FROM rate WHERE id=:id');
+            $full->execute(['id' => $rataId]);
+            $rataFull = $full->fetch(PDO::FETCH_ASSOC);
+            if ($rataFull) {
+                // Categoria di entrata "sensata" (es. "Rate"/"Incassi"); se
+                // assente il movimento resta senza categoria (colonna nullable).
+                $cat = $pdo->query("SELECT id FROM categorie_spesa WHERE tipo_default IN ('entrata','entrambi') AND (nome LIKE '%rate%' OR nome LIKE '%incass%') ORDER BY id LIMIT 1");
+                $categoriaId = $cat ? ($cat->fetchColumn() ?: null) : null;
+                $rifMov = 'Pagamento #' . $pagamentoId;
+                $rifUtente = trim((string)($data['riferimento'] ?? ''));
+                if ($rifUtente !== '') $rifMov .= ' - ' . $rifUtente;
+                $mov = $pdo->prepare('INSERT INTO movimenti (esercizio_id,condominio_id,unita_id,persona_id,categoria_id,tipo,descrizione,importo,data_movimento,metodo_pagamento,riferimento) VALUES (:esercizio_id,:condominio_id,:unita_id,:persona_id,:categoria_id,:tipo,:descrizione,:importo,:data_movimento,:metodo_pagamento,:riferimento)');
+                $mov->execute([
+                    'esercizio_id' => (int)$rataFull['esercizio_id'],
+                    'condominio_id' => (int)$rataFull['condominio_id'],
+                    'unita_id' => (int)$rataFull['unita_id'],
+                    'persona_id' => !empty($data['persona_id']) ? (int)$data['persona_id'] : null,
+                    'categoria_id' => $categoriaId,
+                    'tipo' => 'entrata',
+                    'descrizione' => 'Incasso rata: ' . $rataFull['descrizione'],
+                    'importo' => $importo,
+                    'data_movimento' => $data['data_pagamento'],
+                    'metodo_pagamento' => trim((string)($data['metodo'] ?? '')),
+                    'riferimento' => $rifMov,
+                ]);
+            }
+
             self::aggiornaStato($rataId);
             $pdo->commit();
             return true;
@@ -140,6 +210,9 @@ class Rate
     public static function delete(int $id): bool
     {
         global $pdo;
+        // Se la rata e' nata da un conguaglio, il conguaglio torna libero
+        // (rata_id=NULL) e puo' essere rigenerato.
+        $pdo->prepare('UPDATE conguagli SET rata_id=NULL WHERE rata_id=:id')->execute(['id' => $id]);
         $stmt = $pdo->prepare('UPDATE rate SET deleted_at=NOW() WHERE id=:id AND deleted_at IS NULL');
         return $stmt->execute(['id' => $id]);
     }

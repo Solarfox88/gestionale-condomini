@@ -20,6 +20,7 @@ $stmt = $pdo->prepare("SELECT DISTINCT ui.*, c.nome AS condominio_nome, c.indiri
                         JOIN unita_persone up ON up.unita_id = ui.id
                         JOIN persone p ON p.id = up.persona_id
                         WHERE cu.user_id = :uid AND cu.approved_at IS NOT NULL
+                        AND ui.deleted_at IS NULL AND p.deleted_at IS NULL
                         AND (cu.unita_id IS NULL OR cu.unita_id = ui.id)
                         AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())
                         ORDER BY c.nome, ui.scala, ui.piano, ui.interno");

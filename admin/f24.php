@@ -24,9 +24,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $f = F24::find((int)$_POST['id']);
         if ($f) {
             require_condominio_access((int)$f['condominio_id']);
-            F24::update((int)$_POST['id'], $_POST);
-            audit_log('update', 'f24', (int)$_POST['id'], 'F24 aggiornato');
-            $msg = 'F24 aggiornato.';
+            if (F24::update((int)$_POST['id'], $_POST)) {
+                audit_log('update', 'f24', (int)$_POST['id'], 'F24 aggiornato');
+                $msg = 'F24 aggiornato.';
+            } else {
+                $msg = 'Aggiornamento F24 non riuscito.';
+            }
         }
     } elseif ($action === 'delete' && !empty($_POST['id'])) {
         $f = F24::find((int)$_POST['id']);
@@ -37,14 +40,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         audit_log('delete', 'f24', (int)$_POST['id'], 'F24 eliminato');
         $msg = 'F24 eliminato.';
     } elseif ($action === 'collega' && !empty($_POST['f24_id']) && !empty($_POST['ritenuta_id'])) {
+        // Collegamento singolo: la ritenuta deve esistere, essere 'da_versare',
+        // appartenere allo stesso condominio e l'F24 non deve essere 'versato'
         $f = F24::find((int)$_POST['f24_id']);
         if ($f) {
             require_condominio_access((int)$f['condominio_id']);
-            F24::collegaRitenuta((int)$_POST['f24_id'], (int)$_POST['ritenuta_id']);
-            F24::ricalcolaTotale((int)$_POST['f24_id']);
-            audit_log('update', 'f24', (int)$_POST['f24_id'], 'Ritenuta #' . (int)$_POST['ritenuta_id'] . ' collegata');
+            $r = RitenuteFiscali::find((int)$_POST['ritenuta_id']);
+            if ($f['stato'] === 'versato') {
+                $msg = 'Prospetto gia\' versato: collegamenti non modificabili.';
+            } elseif (!$r || $r['stato'] !== 'da_versare' || (int)$r['condominio_id'] !== (int)$f['condominio_id']) {
+                $msg = 'Ritenuta non collegabile: inesistente, non da versare o di altro condominio.';
+            } else {
+                F24::collegaRitenuta((int)$_POST['f24_id'], (int)$_POST['ritenuta_id']);
+                F24::ricalcolaTotale((int)$_POST['f24_id']);
+                audit_log('update', 'f24', (int)$_POST['f24_id'], 'Ritenuta #' . (int)$_POST['ritenuta_id'] . ' collegata');
+                $msg = 'Ritenuta collegata al F24.';
+            }
+        } else {
+            $msg = 'Prospetto F24 non trovato.';
         }
-        $msg = 'Ritenuta collegata al F24.';
     } elseif (($action === 'collega_multi' || $action === 'scollega_multi') && !empty($_POST['f24_id'])) {
         $f24Id = (int)$_POST['f24_id'];
         $f = F24::find($f24Id);
@@ -56,7 +70,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $ids = array_map('intval', (array)($_POST['ritenute_ids'] ?? []));
             foreach ($ids as $rid) {
                 if ($action === 'collega_multi') {
-                    F24::collegaRitenuta($f24Id, $rid);
+                    // Stesse validazioni del collegamento singolo
+                    $r = RitenuteFiscali::find($rid);
+                    if ($r && $r['stato'] === 'da_versare' && (int)$r['condominio_id'] === (int)$f['condominio_id']) {
+                        F24::collegaRitenuta($f24Id, $rid);
+                    }
                 } else {
                     F24::scollegaRitenuta($f24Id, $rid);
                 }
@@ -73,6 +91,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 
 if (!empty($_GET['msg']) && $_GET['msg'] === 'ok') {
     $msg = 'Collegamenti aggiornati e totale ricalcolato.';
+}
+
+// Anti CSV formula injection: celle di testo che iniziano con =,+,-,@ vengono
+// prefisse con un apostrofo (valori numerici lasciati invariati)
+if (!function_exists('csv_safe')) {
+    function csv_safe($v) {
+        if (is_string($v) && $v !== '') {
+            $t = ltrim($v);
+            if ($t !== '' && in_array($t[0], ['=', '+', '-', '@'], true) && !is_numeric($t)) {
+                return "'" . $v;
+            }
+        }
+        return $v;
+    }
 }
 
 $filters = [];
@@ -104,7 +136,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
     fputcsv($out, ['ID','Condominio','Periodo','Totale Ritenute','Scadenza','Data Versamento','Stato'], ';');
     foreach ($f24List as $f) {
-        fputcsv($out, [$f['id'], $f['condominio_nome'], $f['periodo_riferimento'], $f['totale_ritenute'], $f['data_scadenza'], $f['data_versamento'], $f['stato']], ';');
+        fputcsv($out, array_map('csv_safe', [$f['id'], $f['condominio_nome'], $f['periodo_riferimento'], $f['totale_ritenute'], $f['data_scadenza'], $f['data_versamento'], $f['stato']]), ';');
     }
     fclose($out);
     exit;

@@ -12,17 +12,30 @@ require_permission('ticket', 'lettura');
 $msg = $_GET['msg'] ?? '';
 if ($msg === 'eliminato') $msg = 'Ticket eliminato.';
 
+$statiTicket = ['aperto','preso_in_carico','in_attesa','in_lavorazione','risolto','chiuso','respinto'];
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('ticket', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = Tickets::create($_POST, (int)$_SESSION['user']['id']);
         $msg = $id ? 'Ticket creato.' : 'Errore.';
         if ($id) audit_log('create', 'ticket', (int)$id);
     } elseif ($azione === 'stato') {
-        Tickets::updateStatus((int)$_POST['id'], $_POST['stato']);
-        $msg = 'Stato aggiornato.';
-        audit_log('update_status', 'ticket', (int)$_POST['id'], $_POST['stato']);
+        $stato = $_POST['stato'] ?? '';
+        // Il ticket deve appartenere a un condominio accessibile e lo stato
+        // deve essere nella whitelist (Tickets::find restituisce null anche
+        // per ticket non assegnati a un utente fornitore).
+        $t = Tickets::find((int)($_POST['id'] ?? 0));
+        if (!$t || !in_array($stato, $statiTicket, true)) {
+            $msg = 'Ticket o stato non valido.';
+        } else {
+            require_condominio_access((int)$t['condominio_id']);
+            Tickets::updateStatus((int)$_POST['id'], $stato);
+            $msg = 'Stato aggiornato.';
+            audit_log('update_status', 'ticket', (int)$_POST['id'], $stato);
+        }
     }
 }
 

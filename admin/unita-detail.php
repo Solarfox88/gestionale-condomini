@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         }
     } elseif ($azione === 'rimuovi_associazione') {
         $assocId = (int)($_POST['associazione_id'] ?? 0);
-        if ($assocId > 0 && delete_unita_persona($assocId)) {
+        if ($assocId > 0 && delete_unita_persona($assocId, $id)) {
             $msg = 'Associazione rimossa.';
         } else {
             $msg = 'Errore nella rimozione.';
@@ -49,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 
 $associazioni = get_unita_persone($id);
 $persone = get_persone();
+$canWrite = user_can('unita', 'scrittura');
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Dettaglio Unita #<?php echo (int)$unita['id']; ?> - <?php echo htmlspecialchars($unita['condominio_nome']); ?></h2>
@@ -60,6 +61,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="row">
     <div class="col-md-6">
         <h4>Modifica Unita</h4>
+        <?php if ($canWrite): ?>
         <form method="post">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="azione" value="aggiorna_unita">
@@ -113,6 +115,9 @@ include __DIR__ . '/../includes/header.php';
             <button type="submit" class="btn btn-primary">Salva</button>
             <a href="<?php echo url('/admin/unita.php'); ?>" class="btn btn-secondary">Indietro</a>
         </form>
+        <?php else: ?>
+        <a href="<?php echo url('/admin/unita.php'); ?>" class="btn btn-secondary">Indietro</a>
+        <?php endif; ?>
     </div>
     <div class="col-md-6">
         <h4>Persone associate</h4>
@@ -136,18 +141,22 @@ include __DIR__ . '/../includes/header.php';
                         <td><?php echo htmlspecialchars($a['data_inizio'] ?? '-'); ?></td>
                         <td><?php echo htmlspecialchars($a['data_fine'] ?? '-'); ?></td>
                         <td>
+                            <?php if ($canWrite): ?>
                             <form method="post" style="display:inline">
                                 <?php echo csrf_field(); ?>
                                 <input type="hidden" name="azione" value="rimuovi_associazione">
                                 <input type="hidden" name="associazione_id" value="<?php echo (int)$a['id']; ?>">
+                                <input type="hidden" name="unita_id" value="<?php echo (int)$id; ?>">
                                 <button class="btn btn-sm btn-danger" onclick="return confirm('Rimuovere questa associazione?')">Rimuovi</button>
                             </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
         </table>
 
+        <?php if ($canWrite): ?>
         <h5>Associa Persona</h5>
         <form method="post">
             <?php echo csrf_field(); ?>
@@ -186,6 +195,7 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <button type="submit" class="btn btn-primary">Associa</button>
         </form>
+        <?php endif; ?>
     </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php';

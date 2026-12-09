@@ -2,9 +2,15 @@
 
 class EmailService
 {
+    /** Cache per-request della configurazione SMTP (evita query ripetute) */
+    private static ?array $configCache = null;
+
     public static function getConfig(): array
     {
         global $pdo;
+        if (self::$configCache !== null) {
+            return self::$configCache;
+        }
         $defaults = [
             'smtp_host' => '',
             'smtp_port' => '587',
@@ -24,7 +30,8 @@ class EmailService
         } catch (Exception $e) {
             // table may not exist yet
         }
-        return $defaults;
+        self::$configCache = $defaults;
+        return self::$configCache;
     }
 
     public static function saveConfig(array $data): void
@@ -37,6 +44,8 @@ class EmailService
                 $stmt->execute(['k' => $k, 'v' => $data[$k], 'v2' => $data[$k]]);
             }
         }
+        // Invalida la cache: la config appena salvata deve essere riletta
+        self::$configCache = null;
     }
 
     /**
@@ -45,6 +54,18 @@ class EmailService
     private static function sanitizeHeader(string $value): string
     {
         return trim(str_replace(["\r", "\n"], '', $value));
+    }
+
+    /**
+     * Codifica MIME (RFC 2047) per header con caratteri non ASCII
+     * (es. accenti in Subject o nel nome del From). ASCII resta invariato.
+     */
+    private static function encodeHeader(string $value): string
+    {
+        if ($value === '' || !preg_match('/[^\x20-\x7E]/', $value)) {
+            return $value;
+        }
+        return mb_encode_mimeheader($value, 'UTF-8', 'B', "\r\n");
     }
 
     public static function send(string $to, string $subject, string $body): mixed
@@ -63,14 +84,15 @@ class EmailService
         $to = self::sanitizeHeader($to);
         $subject = self::sanitizeHeader($subject);
         $fromEmail = self::sanitizeHeader($config['smtp_from_email'] ?: 'noreply@gestionale.local');
-        $fromName = self::sanitizeHeader($config['smtp_from_name'] ?: 'Gestionale Condomini');
+        $fromName = self::encodeHeader(self::sanitizeHeader($config['smtp_from_name'] ?: 'Gestionale Condomini'));
+        $subjectEnc = self::encodeHeader($subject);
         $headers = "From: $fromName <$fromEmail>\r\n";
         $headers .= "Reply-To: $fromEmail\r\n";
         $headers .= "MIME-Version: 1.0\r\n";
         $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
 
         $htmlBody = self::wrapHtml($subject, $body);
-        $ok = @mail($to, $subject, $htmlBody, $headers);
+        $ok = @mail($to, $subjectEnc, $htmlBody, $headers);
         return $ok ? true : 'Funzione mail() fallita';
     }
 
@@ -94,6 +116,8 @@ class EmailService
         $actualPrefix = ($encryption === 'ssl') ? 'ssl://' : '';
         $sock = @stream_socket_client($actualPrefix . $host . ':' . $port, $errno, $errstr, 30, STREAM_CLIENT_CONNECT, $context);
         if (!$sock) return "Connessione SMTP fallita: $errstr ($errno)";
+        // Timeout su lettura/scrittura: evita attese indefinite su server lenti
+        stream_set_timeout($sock, 30);
 
         $resp = self::smtpRead($sock);
         self::smtpWrite($sock, "EHLO " . gethostname());
@@ -127,14 +151,23 @@ class EmailService
         $resp = self::smtpRead($sock);
         self::smtpWrite($sock, "RCPT TO:<$to>");
         $resp = self::smtpRead($sock);
+        // RCPT TO: 250/251 = destinatario accettato; ogni altro codice e' errore
+        $rcptCode = substr($resp, 0, 3);
+        if ($rcptCode !== '250' && $rcptCode !== '251') {
+            self::smtpWrite($sock, "QUIT");
+            fclose($sock);
+            return 'Destinatario rifiutato dal server SMTP: ' . trim($resp);
+        }
         self::smtpWrite($sock, "DATA");
         self::smtpRead($sock);
 
         $htmlBody = self::wrapHtml($subject, $body);
         $boundary = md5(time());
-        $msg = "From: $fromName <$fromEmail>\r\n";
+        $fromNameEnc = self::encodeHeader($fromName);
+        $subjectEnc = self::encodeHeader($subject);
+        $msg = "From: $fromNameEnc <$fromEmail>\r\n";
         $msg .= "To: $to\r\n";
-        $msg .= "Subject: $subject\r\n";
+        $msg .= "Subject: $subjectEnc\r\n";
         $msg .= "MIME-Version: 1.0\r\n";
         $msg .= "Content-Type: text/html; charset=UTF-8\r\n";
         $msg .= "\r\n";
@@ -223,7 +256,7 @@ class EmailService
             $stmt->execute([
                 'cid' => $comId,
                 'email' => $email,
-                'ogg' => substr($oggetto, 0, 255),
+                'ogg' => mb_substr($oggetto, 0, 255),
                 'stato' => $stato,
                 'err' => $errore,
             ]);

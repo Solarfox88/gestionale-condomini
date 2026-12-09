@@ -27,6 +27,23 @@ $studioAzioneOk = function (int $studioId, ?int $ruoloId = null) use ($isSuperAd
     return null;
 };
 
+// Verifica che l'utente target sia gestibile dal tenant corrente prima di
+// scrivere su studio_users. Per 'aggiungi_utente' sono accettati anche gli
+// utenti con status='pending' non associati ad alcuno studio attivo:
+// semantica di "claim" — l'admin dello studio aggrega un'utenza appena
+// registrata e ancora orfana, senza poter sottrarre membri ad altri studi.
+$utenteGestibile = function (int $userId, bool $aggiunta = false) use ($pdo): bool {
+    if ($userId <= 0) return false;
+    if (user_in_my_tenant($userId)) return true;
+    if (!$aggiunta) return false;
+    $st = $pdo->prepare("SELECT u.status,
+            (SELECT COUNT(*) FROM studio_users su JOIN studi s ON s.id = su.studio_id AND s.status = 'active' WHERE su.user_id = u.id) AS studi_attivi
+        FROM users u WHERE u.id = :uid");
+    $st->execute(['uid' => $userId]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    return $r && $r['status'] === 'pending' && (int)$r['studi_attivi'] === 0;
+};
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('amministrazione', 'scrittura');
     $azione = $_POST['azione'] ?? 'crea';
@@ -67,6 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $ruoloId = (int)$_POST['ruolo_id'];
         if (($err = $studioAzioneOk($studioId, $ruoloId ?: null)) !== null) {
             $msg = $err;
+        } elseif (!$utenteGestibile($userId, true)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
         } elseif (Studi::addUser($studioId, $userId, $ruoloId ?: null)) {
             audit_log('create', 'studio_users', $studioId, 'user_id=' . $userId);
             $msg = 'Utente aggiunto allo studio.';
@@ -76,6 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $userId = (int)$_POST['user_id'];
         if (($err = $studioAzioneOk($studioId)) !== null) {
             $msg = $err;
+        } elseif (!user_in_my_tenant($userId)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
         } elseif (Studi::removeUser($studioId, $userId)) {
             audit_log('delete', 'studio_users', $studioId, 'user_id=' . $userId);
             $msg = 'Utente rimosso dallo studio.';
@@ -86,6 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $ruoloId = (int)$_POST['ruolo_id'];
         if (($err = $studioAzioneOk($studioId, $ruoloId)) !== null) {
             $msg = $err;
+        } elseif (!user_in_my_tenant($userId)) {
+            $msg = 'Utente non accessibile per il tuo studio.';
         } elseif (Studi::updateUserRole($studioId, $userId, $ruoloId)) {
             audit_log('update', 'studio_users', $studioId, 'user_id=' . $userId . ' ruolo_id=' . $ruoloId);
             $msg = 'Ruolo aggiornato.';
@@ -99,6 +122,7 @@ if (!$isSuperAdmin) {
     $ruoli = array_values(array_filter($ruoli, fn($r) => ($r['slug'] ?? '') !== 'super_admin'));
 }
 $users = get_users();
+$canWrite = user_can('amministrazione', 'scrittura');
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -146,6 +170,7 @@ include __DIR__ . '/../includes/header.php';
                 <td><?php echo h($su['name']); ?></td>
                 <td><?php echo h($su['email']); ?></td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="aggiorna_ruolo">
@@ -157,8 +182,12 @@ include __DIR__ . '/../includes/header.php';
                             <?php endforeach; ?>
                         </select>
                     </form>
+                    <?php else: ?>
+                    <?php echo h($su['ruolo_nome'] ?? '-'); ?>
+                    <?php endif; ?>
                 </td>
                 <td>
+                    <?php if ($canWrite): ?>
                     <form method="post" class="d-inline">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="azione" value="rimuovi_utente">
@@ -166,6 +195,7 @@ include __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="user_id" value="<?php echo (int)$su['user_id']; ?>">
                         <button class="btn btn-sm btn-outline-danger" onclick="return confirm('Rimuovere?')">Rimuovi</button>
                     </form>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -173,6 +203,7 @@ include __DIR__ . '/../includes/header.php';
         </table>
         <?php else: ?><p class="text-muted small">Nessun utente assegnato.</p><?php endif; ?>
 
+        <?php if ($canWrite): ?>
         <form method="post" class="row g-2 align-items-end">
             <?php echo csrf_field(); ?>
             <input type="hidden" name="azione" value="aggiungi_utente">
@@ -194,13 +225,14 @@ include __DIR__ . '/../includes/header.php';
             </div>
             <div class="col-auto"><button class="btn btn-sm btn-primary">Aggiungi</button></div>
         </form>
+        <?php endif; ?>
     </div>
 </div>
 <?php endforeach; ?>
 <?php endif; ?>
 </div>
 
-<?php if ($isSuperAdmin): ?>
+<?php if ($isSuperAdmin && $canWrite): ?>
 <div class="col-md-4">
 <h4>Nuovo studio</h4>
 <form method="post">

@@ -46,21 +46,32 @@ class Riparti
     public static function create(array $data)
     {
         global $pdo;
+        $condominioId = (int)($data['condominio_id'] ?? 0);
+        // L'esercizio e la tabella personalizzata devono appartenere al
+        // condominio indicato (anti cross-condominio).
+        $chk = $pdo->prepare('SELECT COUNT(*) FROM esercizi WHERE id=:id AND condominio_id=:cid');
+        $chk->execute(['id' => (int)($data['esercizio_id'] ?? 0), 'cid' => $condominioId]);
+        if ((int)$chk->fetchColumn() === 0) return false;
+        if (!empty($data['tabella_personalizzata_id'])) {
+            $chk = $pdo->prepare('SELECT COUNT(*) FROM tabelle_millesimali WHERE id=:id AND condominio_id=:cid');
+            $chk->execute(['id' => (int)$data['tabella_personalizzata_id'], 'cid' => $condominioId]);
+            if ((int)$chk->fetchColumn() === 0) return false;
+        }
         $stmt = $pdo->prepare('INSERT INTO riparti (condominio_id, esercizio_id, descrizione, tipo_millesimi, tabella_personalizzata_id, importo_totale, tipo_spesa, categoria_id, scala_filtro, stato, num_rate, note)
                                VALUES (:condominio_id, :esercizio_id, :descrizione, :tipo_millesimi, :tabella_personalizzata_id, :importo_totale, :tipo_spesa, :categoria_id, :scala_filtro, :stato, :num_rate, :note)');
         $ok = $stmt->execute([
-            'condominio_id' => (int)$data['condominio_id'],
+            'condominio_id' => $condominioId,
             'esercizio_id' => (int)$data['esercizio_id'],
-            'descrizione' => trim($data['descrizione']),
+            'descrizione' => trim((string)($data['descrizione'] ?? '')),
             'tipo_millesimi' => $data['tipo_millesimi'] ?? 'proprieta',
             'tabella_personalizzata_id' => !empty($data['tabella_personalizzata_id']) ? (int)$data['tabella_personalizzata_id'] : null,
-            'importo_totale' => (float)$data['importo_totale'],
+            'importo_totale' => (float)($data['importo_totale'] ?? 0),
             'tipo_spesa' => $data['tipo_spesa'] ?? 'ordinaria',
             'categoria_id' => !empty($data['categoria_id']) ? (int)$data['categoria_id'] : null,
-            'scala_filtro' => !empty($data['scala_filtro']) ? trim($data['scala_filtro']) : null,
+            'scala_filtro' => !empty($data['scala_filtro']) ? trim((string)$data['scala_filtro']) : null,
             'stato' => 'bozza',
             'num_rate' => max(1, (int)($data['num_rate'] ?? 1)),
-            'note' => trim($data['note'] ?? '')
+            'note' => trim((string)($data['note'] ?? ''))
         ]);
         return $ok ? $pdo->lastInsertId() : false;
     }
@@ -75,15 +86,15 @@ class Riparti
                                num_rate = :num_rate, note = :note, updated_at = NOW() WHERE id = :id');
         return $stmt->execute([
             'id' => $id,
-            'descrizione' => trim($data['descrizione']),
+            'descrizione' => trim((string)($data['descrizione'] ?? '')),
             'tipo_millesimi' => $data['tipo_millesimi'] ?? 'proprieta',
             'tabella_personalizzata_id' => !empty($data['tabella_personalizzata_id']) ? (int)$data['tabella_personalizzata_id'] : null,
-            'importo_totale' => (float)$data['importo_totale'],
+            'importo_totale' => (float)($data['importo_totale'] ?? 0),
             'tipo_spesa' => $data['tipo_spesa'] ?? 'ordinaria',
             'categoria_id' => !empty($data['categoria_id']) ? (int)$data['categoria_id'] : null,
-            'scala_filtro' => !empty($data['scala_filtro']) ? trim($data['scala_filtro']) : null,
+            'scala_filtro' => !empty($data['scala_filtro']) ? trim((string)$data['scala_filtro']) : null,
             'num_rate' => max(1, (int)($data['num_rate'] ?? 1)),
-            'note' => trim($data['note'] ?? '')
+            'note' => trim((string)($data['note'] ?? ''))
         ]);
     }
 
@@ -261,18 +272,50 @@ class Riparti
     }
 
     /**
-     * Toggle exclusion of a unit from riparto. Recalculates if already calculated.
+     * Toggle exclusion of a unit from riparto.
+     * Esclusione (esclusa=1): la quota viene azzerata.
+     * Reinserimento (esclusa=0): la quota teorica della riga viene ricalcolata
+     * con lo stesso algoritmo di calcola() (proporzione sui millesimi delle
+     * righe non escluse, ripartizione equa se il totale millesimi e' zero).
+     * Nota: i totali delle altre righe non sono ribilanciati qui — la pagina
+     * di dettaglio invoca comunque calcola() subito dopo il toggle, che
+     * rigenera l'intero dettaglio con le quote definitive.
      */
     public static function toggleEsclusione(int $ripartoId, int $unitaId): bool
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT esclusa FROM riparti_dettaglio WHERE riparto_id = :rid AND unita_id = :uid');
+        $stmt = $pdo->prepare('SELECT esclusa, millesimi FROM riparti_dettaglio WHERE riparto_id = :rid AND unita_id = :uid');
         $stmt->execute(['rid' => $ripartoId, 'uid' => $unitaId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return false;
-        $newVal = $row['esclusa'] ? 0 : 1;
-        $upd = $pdo->prepare('UPDATE riparti_dettaglio SET esclusa = :escl, importo = 0 WHERE riparto_id = :rid AND unita_id = :uid');
-        return $upd->execute(['escl' => $newVal, 'rid' => $ripartoId, 'uid' => $unitaId]);
+
+        if (!$row['esclusa']) {
+            // Esclusione: importo azzerato.
+            $upd = $pdo->prepare('UPDATE riparti_dettaglio SET esclusa = 1, importo = 0 WHERE riparto_id = :rid AND unita_id = :uid');
+            return $upd->execute(['rid' => $ripartoId, 'uid' => $unitaId]);
+        }
+
+        // Reinserimento: ricalcolo della quota teorica per questa riga.
+        $riparto = self::find($ripartoId);
+        if (!$riparto) return false;
+        $importoTotale = (float)$riparto['importo_totale'];
+
+        // Millesimi e numero delle righe attualmente non escluse: questa riga
+        // torna attiva e va conteggiata nel denominatore.
+        $totStmt = $pdo->prepare('SELECT COALESCE(SUM(millesimi),0) AS tm, COUNT(*) AS n FROM riparti_dettaglio WHERE riparto_id = :rid AND esclusa = 0');
+        $totStmt->execute(['rid' => $ripartoId]);
+        $totRow = $totStmt->fetch(PDO::FETCH_ASSOC);
+        $totaleMillesimi = (float)$totRow['tm'] + (float)$row['millesimi'];
+        $numNonEscluse = (int)$totRow['n'] + 1;
+
+        if ($totaleMillesimi > 0) {
+            $quota = round($importoTotale * (float)$row['millesimi'] / $totaleMillesimi, 2);
+        } else {
+            $quota = round($importoTotale / max(1, $numNonEscluse), 2);
+        }
+
+        $upd = $pdo->prepare('UPDATE riparti_dettaglio SET esclusa = 0, importo = :imp WHERE riparto_id = :rid AND unita_id = :uid');
+        return $upd->execute(['imp' => $quota, 'rid' => $ripartoId, 'uid' => $unitaId]);
     }
 
     /**
@@ -313,16 +356,25 @@ class Riparti
 
         $numRate = max(1, (int)$riparto['num_rate']);
 
-        // Scadenze ancorate al giorno del mese della prima rata: si parte dal
-        // primo del mese + N mesi e poi si imposta il giorno a
-        // min(giorno_origine, giorni del mese). Evita slittamenti tipo
-        // 31 gennaio -> 3 marzo.
-        $baseDate = new DateTime($dataInizioScadenza);
-        $giornoOrigine = (int)$baseDate->format('d');
-        $primoDelMese = (clone $baseDate)->modify('first day of this month');
-
         $pdo->beginTransaction();
         try {
+            // Claim atomico: solo una esecuzione puo' transitare il riparto da
+            // calcolato/approvato a rate_generate; le altre falliscono qui.
+            $claim = $pdo->prepare("UPDATE riparti SET stato='rate_generate', updated_at=NOW() WHERE id=:id AND stato IN ('calcolato','approvato')");
+            $claim->execute(['id' => $ripartoId]);
+            if ($claim->rowCount() === 0) {
+                $pdo->rollBack();
+                return false;
+            }
+
+            // Scadenze ancorate al giorno del mese della prima rata: si parte dal
+            // primo del mese + N mesi e poi si imposta il giorno a
+            // min(giorno_origine, giorni del mese). Evita slittamenti tipo
+            // 31 gennaio -> 3 marzo.
+            $baseDate = new DateTime($dataInizioScadenza);
+            $giornoOrigine = (int)$baseDate->format('d');
+            $primoDelMese = (clone $baseDate)->modify('first day of this month');
+
             $ins = $pdo->prepare('INSERT INTO rate (esercizio_id, condominio_id, unita_id, descrizione, importo, scadenza, stato, riparto_id)
                                   VALUES (:eid, :cid, :uid, :desc, :imp, :scad, :stato, :rid)');
 
@@ -360,7 +412,7 @@ class Riparti
                 }
             }
 
-            self::updateStato($ripartoId, 'rate_generate');
+            // Lo stato e' gia 'rate_generate' dal claim atomico iniziale.
             $pdo->commit();
             return true;
         } catch (Throwable $e) {

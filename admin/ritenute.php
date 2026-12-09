@@ -28,16 +28,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         if ($rit) {
             require_condominio_access((int)$rit['condominio_id']);
         }
-        RitenuteFiscali::delete((int)$_POST['id']);
-        audit_log('delete', 'ritenute', (int)$_POST['id'], 'Ritenuta eliminata');
-        $msg = 'Ritenuta eliminata.';
+        if (RitenuteFiscali::delete((int)$_POST['id'])) {
+            audit_log('delete', 'ritenute', (int)$_POST['id'], 'Ritenuta eliminata');
+            $msg = 'Ritenuta eliminata.';
+        } else {
+            $msg = 'Eliminazione non riuscita: la ritenuta e collegata a un prospetto F24 gia versato.';
+        }
     } elseif ($action === 'update' && !empty($_POST['id'])) {
         $rit = RitenuteFiscali::find((int)$_POST['id']);
         if ($rit) {
             require_condominio_access((int)$rit['condominio_id']);
-            RitenuteFiscali::update((int)$_POST['id'], $_POST);
-            audit_log('update', 'ritenute', (int)$_POST['id'], 'Ritenuta aggiornata');
-            $msg = 'Ritenuta aggiornata.';
+            if (RitenuteFiscali::update((int)$_POST['id'], $_POST)) {
+                audit_log('update', 'ritenute', (int)$_POST['id'], 'Ritenuta aggiornata');
+                $msg = 'Ritenuta aggiornata.';
+            } else {
+                $msg = 'Aggiornamento non riuscito: dati non validi (esercizio/movimento di altro condominio o valori fuori range).';
+            }
         }
     }
 }
@@ -64,6 +70,20 @@ foreach ($fornitori as $f) {
     ];
 }
 
+// Anti CSV formula injection: celle di testo che iniziano con =,+,-,@ vengono
+// prefisse con un apostrofo (valori numerici lasciati invariati)
+if (!function_exists('csv_safe')) {
+    function csv_safe($v) {
+        if (is_string($v) && $v !== '') {
+            $t = ltrim($v);
+            if ($t !== '' && in_array($t[0], ['=', '+', '-', '@'], true) && !is_numeric($t)) {
+                return "'" . $v;
+            }
+        }
+        return $v;
+    }
+}
+
 // CSV export
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     require_permission('fiscale', 'lettura');
@@ -74,7 +94,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     fputcsv($out, ['ID','Condominio','Fornitore','Fattura','Data Fattura','Lordo','Imponibile','Aliquota%','Ritenuta','Netto','Cod.Tributo','Stato','Data Versamento'], ';');
     foreach ($ritenute as $r) {
         $fornitoreNome = $r['ragione_sociale'] ?: ($r['fornitore_cognome'] . ' ' . $r['fornitore_nome']);
-        fputcsv($out, [$r['id'], $r['condominio_nome'], $fornitoreNome, $r['numero_fattura'], $r['data_fattura'], $r['importo_lordo'], $r['imponibile_ritenuta'], $r['aliquota'], $r['importo_ritenuta'], $r['netto_pagare'], $r['codice_tributo'], $r['stato'], $r['data_versamento']], ';');
+        fputcsv($out, array_map('csv_safe', [$r['id'], $r['condominio_nome'], $fornitoreNome, $r['numero_fattura'], $r['data_fattura'], $r['importo_lordo'], $r['imponibile_ritenuta'], $r['aliquota'], $r['importo_ritenuta'], $r['netto_pagare'], $r['codice_tributo'], $r['stato'], $r['data_versamento']]), ';');
     }
     fclose($out);
     exit;
@@ -126,7 +146,7 @@ include __DIR__ . '/../includes/header.php';
                     <label class="form-label">Esercizio</label>
                     <select name="esercizio_id" class="form-select" required>
                         <option value="">Seleziona...</option>
-                        <?php foreach ($esercizi as $es): ?><option value="<?php echo $es['id']; ?>"><?php echo h($es['nome'] . ' — ' . $es['condominio_nome']); ?></option><?php endforeach; ?>
+                        <?php foreach ($esercizi as $es): ?><option value="<?php echo $es['id']; ?>" data-condominio="<?php echo (int)$es['condominio_id']; ?>"><?php echo h($es['nome'] . ' — ' . $es['condominio_nome']); ?></option><?php endforeach; ?>
                     </select>
                 </div>
                 <div class="col-md-3">
@@ -145,7 +165,7 @@ include __DIR__ . '/../includes/header.php';
                 <div class="col-md-2"><label class="form-label">Data fattura</label><input type="date" name="data_fattura" class="form-control" required></div>
                 <div class="col-md-2"><label class="form-label">Importo lordo</label><input type="number" step="0.01" name="importo_lordo" class="form-control" required></div>
                 <div class="col-md-2"><label class="form-label">Imponibile ritenuta</label><input type="number" step="0.01" name="imponibile_ritenuta" class="form-control" required></div>
-                <div class="col-md-2"><label class="form-label">Aliquota %</label><input type="number" step="0.01" name="aliquota" id="rit_aliquota" class="form-control" value="20"></div>
+                <div class="col-md-2"><label class="form-label">Aliquota %</label><input type="number" step="0.01" min="0" max="100" name="aliquota" id="rit_aliquota" class="form-control" value="20"></div>
                 <div class="col-md-2"><label class="form-label">Cod. tributo</label><input type="text" name="codice_tributo" id="rit_codice" class="form-control" value="1040"></div>
                 <div class="col-md-2"><label class="form-label">Causale</label><input type="text" name="causale_pagamento" id="rit_causale" class="form-control" value="A"></div>
             </div>
@@ -180,6 +200,16 @@ include __DIR__ . '/../includes/header.php';
         if (d.causale_pagamento) document.getElementById('rit_causale').value = d.causale_pagamento;
     }
 
+    // Filtra la select esercizio in base al condominio (pattern data-condominio)
+    function filtraEsercizi() {
+        var cid = selCond.value;
+        Array.from(selEse.options).forEach(function (o) {
+            if (!o.value) return;
+            o.hidden = (cid !== '' && o.dataset.condominio !== cid);
+        });
+        if (selEse.selectedIndex > 0 && selEse.options[selEse.selectedIndex].hidden) selEse.selectedIndex = 0;
+    }
+
     function filtraMovimenti() {
         var cid = selCond.value, eid = selEse.value, fid = selForn.value;
         selMov.innerHTML = '<option value="">Nessun collegamento</option>';
@@ -197,8 +227,9 @@ include __DIR__ . '/../includes/header.php';
     }
 
     selForn.addEventListener('change', function () { prefillFiscale(); filtraMovimenti(); });
-    selCond.addEventListener('change', filtraMovimenti);
+    selCond.addEventListener('change', function () { filtraEsercizi(); filtraMovimenti(); });
     selEse.addEventListener('change', filtraMovimenti);
+    filtraEsercizi();
     filtraMovimenti();
 })();
 </script>

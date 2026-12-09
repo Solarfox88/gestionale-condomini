@@ -72,10 +72,12 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo stato_badge($p['stato']); ?></td>
     <td>
         <a href="<?php echo url('/admin/preventivo-detail.php?id=' . (int)$p['id']); ?>" class="btn btn-sm btn-outline-primary">Dettaglio</a>
+        <?php if (user_can('esercizi', 'scrittura')): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="id" value="<?php echo (int)$p['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">Elimina</button>
         </form>
+        <?php endif; ?>
     </td>
 </tr>
 <?php endforeach; ?>
@@ -84,6 +86,7 @@ include __DIR__ . '/../includes/header.php';
 </table>
 </div>
 <div class="col-md-4">
+<?php if (user_can('esercizi', 'scrittura')): ?>
 <h4>Nuovo Preventivo</h4>
 <form method="post">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="crea">
@@ -103,6 +106,7 @@ include __DIR__ . '/../includes/header.php';
     <textarea name="note" class="form-control" rows="2"></textarea></div>
     <button class="btn btn-primary">Crea</button>
 </form>
+<?php endif; ?>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

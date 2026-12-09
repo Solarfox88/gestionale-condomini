@@ -73,7 +73,7 @@ include __DIR__ . '/../includes/header.php';
 <a href="assemblee.php" class="btn btn-secondary mb-3">Torna alla lista</a>
 <?php endif; ?>
 
-<h4><?php echo $detail ? 'Tutte le assemblee' : ''; ?></h4>
+<?php if ($detail): ?><h4>Tutte le assemblee</h4><?php endif; ?>
 <?php if (empty($assemblee)): ?>
 <div class="alert alert-info">Nessuna assemblea trovata.</div>
 <?php else: ?>

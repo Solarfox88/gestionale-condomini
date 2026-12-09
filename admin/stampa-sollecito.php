@@ -39,7 +39,7 @@ $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
     COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL), 0) AS pagato,
     DATEDIFF(CURDATE(), r.scadenza) AS giorni_ritardo
     FROM rate r
-    JOIN unita_immobiliari ui ON ui.id = r.unita_id
+    JOIN unita_immobiliari ui ON ui.id = r.unita_id AND ui.deleted_at IS NULL
     WHERE r.condominio_id = :cid AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()
     $filterSql
     ORDER BY r.scadenza ASC";
@@ -57,7 +57,7 @@ $persona = null;
 if ($unita) {
     $stmtP = $pdo->prepare("SELECT p.nome, p.cognome, p.ragione_sociale, p.indirizzo
         FROM persone p JOIN unita_persone up ON up.persona_id = p.id
-        WHERE up.unita_id = :uid AND up.ruolo = 'proprietario' LIMIT 1");
+        WHERE up.unita_id = :uid AND up.ruolo = 'proprietario' AND p.deleted_at IS NULL LIMIT 1");
     $stmtP->execute(['uid' => $unitaId]);
     $persona = $stmtP->fetch(PDO::FETCH_ASSOC);
 }

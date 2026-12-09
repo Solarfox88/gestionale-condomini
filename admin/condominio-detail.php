@@ -30,7 +30,13 @@ $assemblee = Assemblee::all($id);
 $saldo = Movimenti::saldoCondominio($id);
 
 global $pdo;
-$morositaQ = $pdo->prepare("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0)),0) FROM rate r WHERE r.condominio_id=:cid AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()");
+// Morosita allineata a admin/morosita.php: rate scadute, non pagate,
+// residuo > 0, rata e unita non eliminate.
+$morositaQ = $pdo->prepare("SELECT COALESCE(SUM(residuo),0) FROM (
+    SELECT r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0) AS residuo
+    FROM rate r JOIN unita_immobiliari ui ON ui.id=r.unita_id
+    WHERE r.condominio_id=:cid AND r.deleted_at IS NULL AND ui.deleted_at IS NULL AND r.stato <> 'pagata' AND r.scadenza < CURDATE()
+    ) mor WHERE residuo > 0");
 $morositaQ->execute(['cid' => $id]);
 $morosita = (float)$morositaQ->fetchColumn();
 

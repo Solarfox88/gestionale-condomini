@@ -62,6 +62,13 @@ function approve_user_association(int $id, int $approvedBy): bool
         // l'approvazione dell'associazione attiva anche l'account, se pending
         $pdo->prepare("UPDATE users SET status = 'active', updated_at = NOW() WHERE id = :uid AND status = 'pending'")
             ->execute(['uid' => (int)$row['user_id']]);
+        // cambio di status: invalida eventuali sessioni preesistenti
+        // (fail-safe se la colonna session_version non e' stata migrata)
+        try {
+            $pdo->prepare("UPDATE users SET session_version = session_version + 1 WHERE id = :uid")
+                ->execute(['uid' => (int)$row['user_id']]);
+        } catch (PDOException $e) {
+        }
     }
     return $ok;
 }

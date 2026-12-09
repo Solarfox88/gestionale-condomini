@@ -26,9 +26,15 @@ $stmt = $pdo->prepare("SELECT c.id, c.oggetto, c.corpo, c.tipo, c.inviata_at, co
 $stmt->execute(['uid' => $userId]);
 $comunicazioni = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Mark as read: aggiorna SOLO le righe destinatario dell'utente corrente
-if (!empty($_GET['read'])) {
-    $cid = (int)$_GET['read'];
+// Lettura/mark-as-read: azione mutante, solo via POST con token CSRF.
+// Aggiorna SOLO righe destinatario con stato='inviato' e SOLO quelle che
+// appartengono all'utente corrente: persona collegata in unita_persone
+// oppure riga generica (persona_id NULL) con email uguale a quella utente —
+// cosi' non si segnano lette righe di altre persone con la stessa email.
+$readId = 0;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    $readId = (int)($_POST['read'] ?? 0);
+    if ($readId > 0) {
     $pdo->prepare("UPDATE comunicazioni_destinatari cd
                     JOIN comunicazioni c ON c.id = cd.comunicazione_id
                     JOIN condomini_users cu ON cu.condominio_id = c.condominio_id
@@ -36,17 +42,19 @@ if (!empty($_GET['read'])) {
                     SET cd.letto_at = NOW(), cd.stato = 'letto'
                     WHERE cd.comunicazione_id = :cid AND cu.user_id = :uid AND cu.approved_at IS NOT NULL
                     AND c.stato = 'inviata'
-                    AND (cd.email = u.email
-                         OR cd.persona_id IN (SELECT up.persona_id FROM unita_persone up WHERE up.user_id = u.id))
-                    AND cd.letto_at IS NULL")
-        ->execute(['cid' => $cid, 'uid' => $userId]);
+                    AND cd.stato = 'inviato'
+                    AND cd.letto_at IS NULL
+                    AND (cd.persona_id IN (SELECT up.persona_id FROM unita_persone up WHERE up.user_id = u.id)
+                         OR (cd.email = u.email AND cd.persona_id IS NULL))")
+        ->execute(['cid' => $readId, 'uid' => $userId]);
+    }
 }
 
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Le mie comunicazioni</h2>
 
-<?php if (!empty($_GET['read'])): ?>
+<?php if ($readId > 0): ?>
 <?php
 // Dettaglio: accessibile solo se esiste una riga destinatario dell'utente
 $detailStmt = $pdo->prepare("SELECT c.*, co.nome AS condominio_nome
@@ -62,7 +70,7 @@ $detailStmt = $pdo->prepare("SELECT c.*, co.nome AS condominio_nome
                                 AND (cd.email = u.email
                                      OR cd.persona_id IN (SELECT up.persona_id FROM unita_persone up WHERE up.user_id = u.id))
                             )");
-$detailStmt->execute(['id' => (int)$_GET['read'], 'uid' => $userId]);
+$detailStmt->execute(['id' => $readId, 'uid' => $userId]);
 $detail = $detailStmt->fetch(PDO::FETCH_ASSOC);
 if ($detail):
 ?>
@@ -93,7 +101,13 @@ if ($detail):
     <td><?php echo h($c['oggetto']); ?></td>
     <td><span class="badge bg-secondary"><?php echo h(ucfirst($c['tipo'])); ?></span></td>
     <td><?php echo empty($c['letto_at']) ? '<span class="badge bg-primary">Nuova</span>' : '<span class="badge bg-light text-dark">Letta</span>'; ?></td>
-    <td><a href="?read=<?php echo (int)$c['id']; ?>" class="btn btn-sm btn-outline-primary">Leggi</a></td>
+    <td>
+        <form method="post" class="d-inline">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="read" value="<?php echo (int)$c['id']; ?>">
+            <button type="submit" class="btn btn-sm btn-outline-primary">Leggi</button>
+        </form>
+    </td>
 </tr>
 <?php endforeach; ?>
 </tbody>

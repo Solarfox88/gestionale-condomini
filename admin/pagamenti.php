@@ -70,10 +70,12 @@ include __DIR__ . '/../includes/header.php';
     <td class="text-end">&euro; <?php echo format_euro((float)$pg['importo']); ?></td>
     <td><?php echo h($pg['riferimento'] ?? ''); ?></td>
     <td>
+        <?php if (user_can('pagamenti', 'scrittura')): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare questo pagamento?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="id" value="<?php echo (int)$pg['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">&times;</button>
         </form>
+        <?php endif; ?>
     </td>
 </tr>
 <?php endforeach; ?>

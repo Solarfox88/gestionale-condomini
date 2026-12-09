@@ -106,7 +106,7 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo date('d/m/Y H:i', strtotime($c['created_at'])); ?></td>
     <td>
         <a href="comunicazione-detail.php?id=<?php echo (int)$c['id']; ?>" class="btn btn-sm btn-primary">Dettaglio</a>
-        <?php if ($c['stato'] === 'bozza'): ?>
+        <?php if ($c['stato'] === 'bozza' && user_can('comunicazioni', 'scrittura')): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="comunicazione_id" value="<?php echo (int)$c['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">Elimina</button>
@@ -118,6 +118,7 @@ include __DIR__ . '/../includes/header.php';
 </tbody>
 </table>
 
+<?php if (user_can('comunicazioni', 'scrittura')): ?>
 <hr>
 <h4>Nuova comunicazione</h4>
 <form method="post">
@@ -209,5 +210,6 @@ document.getElementById('selTemplate').addEventListener('change', function() {
     aggiornaAssemblee();
 })();
 </script>
+<?php endif; ?>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>
