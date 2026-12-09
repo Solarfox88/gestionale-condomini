@@ -34,8 +34,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $visibility = 'condominio';
         }
         if ($cid > 0 && $titolo !== '') {
+            require_condominio_access($cid);
+            // L'unita selezionata deve appartenere al condominio indicato
+            $unitaOk = true;
+            if ($unitaId !== null) {
+                $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid");
+                $stmtChk->execute(['uid' => $unitaId, 'cid' => $cid]);
+                $unitaOk = (int)$stmtChk->fetchColumn() > 0;
+            }
+            if (!$unitaOk) {
+                $msg = 'Unita non valida per il condominio selezionato.';
             // Controllo quota storage dello studio (se disponibile)
-            if (!documento_storage_quota_ok($cid, (int)($_FILES['file']['size'] ?? 0))) {
+            } elseif (!documento_storage_quota_ok($cid, (int)($_FILES['file']['size'] ?? 0))) {
                 $msg = 'Limite di storage dello studio raggiunto: impossibile caricare il documento.';
             } else {
                 $result = upload_documento($_FILES['file'], $cid, $titolo, $categoria, $unitaId, $visibility, $_SESSION['user']['id']);
@@ -63,12 +73,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $visibility = 'condominio';
         }
         if ($id > 0 && $titolo !== '') {
-            if (update_documento($id, ['titolo' => $titolo, 'categoria' => $categoria, 'visibility' => $visibility, 'unita_id' => $unitaId])) {
-                audit_log('update', 'documenti', $id, $titolo);
-                $msg = 'Documento aggiornato.';
-                $editId = 0;
+            $doc = get_documento($id);
+            if (!$doc) {
+                $msg = 'Documento non trovato.';
             } else {
-                $msg = 'Errore aggiornamento documento.';
+                require_condominio_access((int)$doc['condominio_id']);
+                // L'unita selezionata deve appartenere al condominio del documento
+                if ($unitaId !== null) {
+                    $stmtChk = $pdo->prepare("SELECT COUNT(*) FROM unita_immobiliari WHERE id = :uid AND condominio_id = :cid");
+                    $stmtChk->execute(['uid' => $unitaId, 'cid' => (int)$doc['condominio_id']]);
+                    if ((int)$stmtChk->fetchColumn() === 0) $unitaId = null;
+                }
+                if (update_documento($id, ['titolo' => $titolo, 'categoria' => $categoria, 'visibility' => $visibility, 'unita_id' => $unitaId])) {
+                    audit_log('update', 'documenti', $id, $titolo);
+                    $msg = 'Documento aggiornato.';
+                    $editId = 0;
+                } else {
+                    $msg = 'Errore aggiornamento documento.';
+                }
             }
         } else {
             $msg = 'Titolo obbligatorio.';
@@ -76,7 +98,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'delete') {
         require_permission('documenti', 'scrittura');
         $id = (int)($_POST['id'] ?? 0);
-        if ($id > 0 && delete_documento($id)) {
+        $docCid = 0;
+        if ($id > 0) {
+            $stmtChk = $pdo->prepare("SELECT condominio_id FROM documenti WHERE id = :id");
+            $stmtChk->execute(['id' => $id]);
+            $docCid = (int)$stmtChk->fetchColumn();
+        }
+        if ($docCid > 0) require_condominio_access($docCid);
+        if ($id > 0 && $docCid > 0 && delete_documento($id)) {
             audit_log('soft_delete', 'documenti', $id);
             $msg = 'Documento eliminato.';
         } else {
@@ -85,7 +114,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'restore') {
         require_permission('documenti', 'scrittura');
         $id = (int)($_POST['id'] ?? 0);
-        if ($id > 0 && restore_documento($id)) {
+        $docCid = 0;
+        if ($id > 0) {
+            // get_documento() esclude i soft-deleted: query diretta per il restore
+            $stmtChk = $pdo->prepare("SELECT condominio_id FROM documenti WHERE id = :id");
+            $stmtChk->execute(['id' => $id]);
+            $docCid = (int)$stmtChk->fetchColumn();
+        }
+        if ($docCid > 0) require_condominio_access($docCid);
+        if ($id > 0 && $docCid > 0 && restore_documento($id)) {
             audit_log('restore', 'documenti', $id);
             $msg = 'Documento ripristinato.';
         } else {
@@ -106,6 +143,7 @@ $editUnita = [];
 if ($editId) {
     $editDoc = get_documento($editId);
     if ($editDoc) {
+        require_condominio_access((int)$editDoc['condominio_id']);
         $stmtEU = $pdo->prepare("SELECT id, scala, piano, interno FROM unita_immobiliari WHERE condominio_id = :cid AND deleted_at IS NULL ORDER BY scala, piano, interno");
         $stmtEU->execute(['cid' => (int)$editDoc['condominio_id']]);
         $editUnita = $stmtEU->fetchAll(PDO::FETCH_ASSOC);
@@ -115,7 +153,7 @@ if ($editId) {
 // Unita per il form di upload (visibilita = unita)
 $stmtU = $pdo->query("SELECT ui.id, ui.condominio_id, ui.scala, ui.piano, ui.interno, c.nome AS condominio_nome
                         FROM unita_immobiliari ui JOIN condomini c ON c.id = ui.condominio_id
-                        WHERE ui.deleted_at IS NULL ORDER BY c.nome, ui.scala, ui.piano, ui.interno");
+                        WHERE ui.deleted_at IS NULL" . tenant_condomini_filter('c') . " ORDER BY c.nome, ui.scala, ui.piano, ui.interno");
 $allUnita = $stmtU->fetchAll(PDO::FETCH_ASSOC);
 
 include __DIR__ . '/../includes/header.php';

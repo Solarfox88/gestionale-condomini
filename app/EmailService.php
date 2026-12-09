@@ -223,7 +223,7 @@ class EmailService
             $stmt->execute([
                 'cid' => $comId,
                 'email' => $email,
-                'ogg' => $oggetto,
+                'ogg' => substr($oggetto, 0, 255),
                 'stato' => $stato,
                 'err' => $errore,
             ]);

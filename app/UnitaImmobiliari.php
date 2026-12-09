@@ -6,10 +6,10 @@ function get_unita(?int $condominioId = null): array
     global $pdo;
     $tenantFilter = tenant_condomini_filter();
     if ($condominioId) {
-        $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.condominio_id = :cid" . $tenantFilter . " ORDER BY u.scala, u.piano, u.interno");
+        $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.condominio_id = :cid AND u.deleted_at IS NULL" . $tenantFilter . " ORDER BY u.scala, u.piano, u.interno");
         $stmt->execute(['cid' => $condominioId]);
     } else {
-        $stmt = $pdo->query("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE 1=1" . $tenantFilter . " ORDER BY c.nome, u.scala, u.piano, u.interno");
+        $stmt = $pdo->query("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.deleted_at IS NULL" . $tenantFilter . " ORDER BY c.nome, u.scala, u.piano, u.interno");
     }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -17,7 +17,7 @@ function get_unita(?int $condominioId = null): array
 function get_unita_singola(int $id): ?array
 {
     global $pdo;
-    $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.id = :id");
+    $stmt = $pdo->prepare("SELECT u.*, c.nome AS condominio_nome FROM unita_immobiliari u JOIN condomini c ON u.condominio_id = c.id WHERE u.id = :id AND u.deleted_at IS NULL");
     $stmt->execute(['id' => $id]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
     return $row ?: null;
@@ -64,9 +64,19 @@ function update_unita(int $id, array $data): bool
     ]);
 }
 
+// Soft-delete: le FK verso rate, conguagli, unita_persone e
+// riparti_dettaglio sono ON DELETE CASCADE: una delete fisica
+// distruggerebbe lo storico contabile collegato all'unita.
 function delete_unita(int $id): bool
 {
     global $pdo;
-    $stmt = $pdo->prepare("DELETE FROM unita_immobiliari WHERE id = :id");
+    $stmt = $pdo->prepare("UPDATE unita_immobiliari SET deleted_at = NOW(), updated_at = NOW() WHERE id = :id AND deleted_at IS NULL");
+    return $stmt->execute(['id' => $id]);
+}
+
+function restore_unita(int $id): bool
+{
+    global $pdo;
+    $stmt = $pdo->prepare("UPDATE unita_immobiliari SET deleted_at = NULL, updated_at = NOW() WHERE id = :id");
     return $stmt->execute(['id' => $id]);
 }

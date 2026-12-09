@@ -133,7 +133,8 @@ class Comunicazioni
                 FROM unita_persone up
                 JOIN persone p ON p.id = up.persona_id
                 JOIN unita_immobiliari ui ON ui.id = up.unita_id
-                WHERE ui.condominio_id = :cid AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())';
+                WHERE ui.condominio_id = :cid AND p.deleted_at IS NULL AND ui.deleted_at IS NULL
+                  AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())';
         $params = ['cid' => $com['condominio_id']];
 
         if ($com['destinatari_tipo'] === 'scala' && $com['destinatari_filtro']) {
@@ -222,9 +223,13 @@ class Comunicazioni
             }
         }
 
-        $pdo->prepare('UPDATE comunicazioni SET stato="inviata", inviata_at=NOW(), updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
-
-        return ['ok' => $ok, 'errori' => $errori, 'msg' => "$ok inviati, $errori errori"];
+        // Stato 'inviata' solo se almeno un invio e' riuscito; con zero
+        // successi la comunicazione resta 'bozza' (l'ENUM non prevede 'errore').
+        if ($ok > 0) {
+            $pdo->prepare('UPDATE comunicazioni SET stato="inviata", inviata_at=NOW(), updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
+            return ['ok' => $ok, 'errori' => $errori, 'msg' => "$ok inviati, $errori errori"];
+        }
+        return ['ok' => 0, 'errori' => $errori, 'msg' => "Nessun invio riuscito ($errori errori): la comunicazione resta in bozza."];
     }
 
     /**
@@ -242,7 +247,7 @@ class Comunicazioni
              JOIN unita_immobiliari ui ON ui.id = up.unita_id
              JOIN rate r ON r.unita_id = ui.id
              WHERE up.persona_id = :pid AND r.condominio_id = :cid
-               AND r.deleted_at IS NULL
+               AND r.deleted_at IS NULL AND ui.deleted_at IS NULL
                AND r.stato IN ("da_pagare","parziale","scaduta")
                AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())
              ORDER BY r.scadenza ASC'

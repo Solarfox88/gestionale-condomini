@@ -80,6 +80,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <hr>
+<?php if (user_can('ticket', 'scrittura')): ?>
 <h4>Nuovo ticket</h4>
 <form method="post" class="row g-2 mb-3">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="crea">
@@ -97,4 +98,5 @@ include __DIR__ . '/../includes/header.php';
     </select></div>
     <div class="col-auto align-self-end"><button class="btn btn-primary">Crea</button></div>
 </form>
+<?php endif; ?>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

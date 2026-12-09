@@ -50,12 +50,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'rettifica') {
         $detId = (int)$_POST['dettaglio_id'];
         $nuovoImporto = (float)$_POST['nuovo_importo'];
-        Riparti::rettificaQuota($detId, $nuovoImporto);
-        $msg = 'Quota rettificata.';
+        // La riga di dettaglio deve appartenere a questo riparto.
+        global $pdo;
+        $own = $pdo->prepare('SELECT COUNT(*) FROM riparti_dettaglio WHERE id = :id AND riparto_id = :rid');
+        $own->execute(['id' => $detId, 'rid' => $id]);
+        if ((int)$own->fetchColumn() > 0) {
+            Riparti::rettificaQuota($detId, $nuovoImporto);
+            $msg = 'Quota rettificata.';
+        } else {
+            $msg = 'Errore: quota non appartenente a questo riparto.';
+        }
     } elseif ($azione === 'reset_rettifica') {
         $detId = (int)$_POST['dettaglio_id'];
         global $pdo;
-        $pdo->prepare('UPDATE riparti_dettaglio SET importo_rettificato = NULL WHERE id = :id')->execute(['id' => $detId]);
+        $pdo->prepare('UPDATE riparti_dettaglio SET importo_rettificato = NULL WHERE id = :id AND riparto_id = :rid')->execute(['id' => $detId, 'rid' => $id]);
         $msg = 'Rettifica rimossa.';
     }
 }
@@ -126,7 +134,7 @@ include __DIR__ . '/../includes/header.php';
     </div>
 </div>
 <div class="col-md-6">
-    <?php if ($riparto['stato'] === 'bozza'): ?>
+    <?php if (user_can('movimenti', 'scrittura') && $riparto['stato'] === 'bozza'): ?>
     <div class="card mb-3">
     <div class="card-header">Modifica riparto</div>
     <div class="card-body">
@@ -158,6 +166,7 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <?php endif; ?>
 
+    <?php if (user_can('movimenti', 'scrittura')): ?>
     <div class="card">
     <div class="card-header">Azioni</div>
     <div class="card-body">
@@ -183,6 +192,7 @@ include __DIR__ . '/../includes/header.php';
         <?php endif; ?>
     </div>
     </div>
+    <?php endif; ?>
 </div>
 </div>
 
@@ -201,7 +211,7 @@ include __DIR__ . '/../includes/header.php';
     <th class="text-end">Millesimi</th><th class="text-end">Quota calcolata</th>
     <th class="text-end">Rettifica</th><th class="text-end">Quota effettiva</th>
     <th>Esclusa</th>
-    <?php if (in_array($riparto['stato'], ['calcolato', 'approvato'])): ?><th>Azioni</th><?php endif; ?>
+    <?php if (user_can('movimenti', 'scrittura') && in_array($riparto['stato'], ['calcolato', 'approvato'])): ?><th>Azioni</th><?php endif; ?>
 </tr>
 </thead>
 <tbody>
@@ -217,7 +227,7 @@ include __DIR__ . '/../includes/header.php';
     <td class="text-end"><?php echo $d['importo_rettificato'] !== null ? '&euro; ' . format_euro((float)$d['importo_rettificato']) : '-'; ?></td>
     <td class="text-end fw-bold">&euro; <?php echo format_euro($effettivo); ?></td>
     <td><?php echo $d['esclusa'] ? '<span class="badge bg-danger">Esclusa</span>' : '<span class="badge bg-success">Inclusa</span>'; ?></td>
-    <?php if (in_array($riparto['stato'], ['calcolato', 'approvato'])): ?>
+    <?php if (user_can('movimenti', 'scrittura') && in_array($riparto['stato'], ['calcolato', 'approvato'])): ?>
     <td>
         <form method="post" class="d-inline">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="escludi"><input type="hidden" name="unita_id" value="<?php echo (int)$d['unita_id']; ?>">
@@ -248,7 +258,7 @@ include __DIR__ . '/../includes/header.php';
     <td class="text-end">&euro; <?php echo format_euro($totaleQuote); ?></td>
     <td></td>
     <td class="text-end">&euro; <?php echo format_euro($totaleEffettivo); ?></td>
-    <td colspan="<?php echo in_array($riparto['stato'], ['calcolato', 'approvato']) ? 2 : 1; ?>"></td>
+    <td colspan="<?php echo user_can('movimenti', 'scrittura') && in_array($riparto['stato'], ['calcolato', 'approvato']) ? 2 : 1; ?>"></td>
 </tr>
 </tfoot>
 </table>

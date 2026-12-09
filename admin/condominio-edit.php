@@ -104,6 +104,7 @@ include __DIR__ . '/../includes/header.php';
         <select name="status" class="form-select">
             <option value="active" <?php echo $condominio['status'] === 'active' ? 'selected' : ''; ?>>Attivo</option>
             <option value="inactive" <?php echo $condominio['status'] === 'inactive' ? 'selected' : ''; ?>>Inattivo</option>
+            <option value="archived" <?php echo $condominio['status'] === 'archived' ? 'selected' : ''; ?>>Archiviato</option>
         </select>
     </div>
     <button type="submit" class="btn btn-primary">Salva</button>

@@ -10,12 +10,12 @@ function get_persone(): array
         $stmt = $pdo->prepare("SELECT DISTINCT p.* FROM persone p
             JOIN unita_persone up ON up.persona_id = p.id
             JOIN unita_immobiliari u ON u.id = up.unita_id
-            WHERE u.condominio_id IN ($placeholders) ORDER BY p.cognome ASC, p.nome ASC");
+            WHERE u.condominio_id IN ($placeholders) AND p.deleted_at IS NULL ORDER BY p.cognome ASC, p.nome ASC");
         $stmt->execute(array_values($tenantIds));
     } elseif ($tenantIds !== null && count($tenantIds) === 0) {
         return [];
     } else {
-        $stmt = $pdo->query("SELECT * FROM persone ORDER BY cognome ASC, nome ASC");
+        $stmt = $pdo->query("SELECT * FROM persone WHERE deleted_at IS NULL ORDER BY cognome ASC, nome ASC");
     }
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

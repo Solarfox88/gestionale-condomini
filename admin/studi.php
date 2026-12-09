@@ -4,17 +4,36 @@ require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
 require_once __DIR__ . '/../app/Studi.php';
 require_once __DIR__ . '/../app/Ruoli.php';
+require_once __DIR__ . '/../app/Users.php';
 require_login();
 require_admin();
 require_permission('amministrazione', 'lettura');
 
 global $pdo;
 $msg = '';
+$isSuperAdmin = is_super_admin();
+$currentStudioId = current_studio_id();
+
+// Per i non super_admin le azioni valgono solo sullo studio corrente e
+// il ruolo 'super_admin' non e' assegnabile.
+$studioAzioneOk = function (int $studioId, ?int $ruoloId = null) use ($isSuperAdmin, $currentStudioId): ?string {
+    if ($isSuperAdmin) return null;
+    if (!$currentStudioId || $studioId !== $currentStudioId) {
+        return 'Azione consentita solo sul proprio studio.';
+    }
+    if ($ruoloId && ($r = Ruoli::find($ruoloId)) && ($r['slug'] ?? '') === 'super_admin') {
+        return 'Il ruolo super admin non e assegnabile.';
+    }
+    return null;
+};
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('amministrazione', 'scrittura');
     $azione = $_POST['azione'] ?? 'crea';
     if ($azione === 'crea') {
+        if (!$isSuperAdmin) {
+            $msg = 'Solo il super admin puo creare nuovi studi.';
+        } else {
         $nome = trim($_POST['nome'] ?? '');
         if ($nome) {
             $id = Studi::create([
@@ -41,18 +60,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         } else {
             $msg = 'Il nome e obbligatorio.';
         }
+        }
     } elseif ($azione === 'aggiungi_utente') {
         $studioId = (int)$_POST['studio_id'];
         $userId = (int)$_POST['user_id'];
         $ruoloId = (int)$_POST['ruolo_id'];
-        if (Studi::addUser($studioId, $userId, $ruoloId ?: null)) {
+        if (($err = $studioAzioneOk($studioId, $ruoloId ?: null)) !== null) {
+            $msg = $err;
+        } elseif (Studi::addUser($studioId, $userId, $ruoloId ?: null)) {
             audit_log('create', 'studio_users', $studioId, 'user_id=' . $userId);
             $msg = 'Utente aggiunto allo studio.';
         }
     } elseif ($azione === 'rimuovi_utente') {
         $studioId = (int)$_POST['studio_id'];
         $userId = (int)$_POST['user_id'];
-        if (Studi::removeUser($studioId, $userId)) {
+        if (($err = $studioAzioneOk($studioId)) !== null) {
+            $msg = $err;
+        } elseif (Studi::removeUser($studioId, $userId)) {
             audit_log('delete', 'studio_users', $studioId, 'user_id=' . $userId);
             $msg = 'Utente rimosso dallo studio.';
         }
@@ -60,16 +84,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $studioId = (int)$_POST['studio_id'];
         $userId = (int)$_POST['user_id'];
         $ruoloId = (int)$_POST['ruolo_id'];
-        if (Studi::updateUserRole($studioId, $userId, $ruoloId)) {
+        if (($err = $studioAzioneOk($studioId, $ruoloId)) !== null) {
+            $msg = $err;
+        } elseif (Studi::updateUserRole($studioId, $userId, $ruoloId)) {
             audit_log('update', 'studio_users', $studioId, 'user_id=' . $userId . ' ruolo_id=' . $ruoloId);
             $msg = 'Ruolo aggiornato.';
         }
     }
 }
 
-$studi = Studi::all();
+$studi = $isSuperAdmin ? Studi::all() : Studi::getUserStudi((int)($_SESSION['user']['id'] ?? 0));
 $ruoli = Ruoli::all();
-$users = $pdo->query("SELECT id, name, email FROM users ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
+if (!$isSuperAdmin) {
+    $ruoli = array_values(array_filter($ruoli, fn($r) => ($r['slug'] ?? '') !== 'super_admin'));
+}
+$users = get_users();
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -171,6 +200,7 @@ include __DIR__ . '/../includes/header.php';
 <?php endif; ?>
 </div>
 
+<?php if ($isSuperAdmin): ?>
 <div class="col-md-4">
 <h4>Nuovo studio</h4>
 <form method="post">
@@ -205,6 +235,7 @@ include __DIR__ . '/../includes/header.php';
     <button class="btn btn-primary btn-sm">Crea studio</button>
 </form>
 </div>
+<?php endif; ?>
 </div>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

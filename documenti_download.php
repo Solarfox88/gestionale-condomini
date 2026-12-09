@@ -50,16 +50,21 @@ if (!is_admin()) {
     }
 
     if ($visibility === 'unita') {
-        if (!$docUnitaId || !in_array($docUnitaId, array_map('intval', $unitaIds), true)) {
+        // unita_id NULL in condomini_users => delega sull'intero condominio:
+        // accesso anche ai documenti con visibilita 'unita'
+        $delegaTotale = in_array(null, $unitaIds, true);
+        if (!$delegaTotale && (!$docUnitaId || !in_array($docUnitaId, array_map('intval', $unitaIds), true))) {
             $deny();
         }
     }
     // 'pubblico' e 'condominio': qualunque condomino approvato del condominio
 }
 
-// Costruisce percorso file
-$filePath = STORAGE_PATH . '/documents/' . $documento['file_path'];
-if (!file_exists($filePath)) {
+// Costruisce percorso file con containment check: il file deve stare
+// sotto STORAGE_PATH/documents (nessuna path traversal via file_path)
+$baseDir = realpath(STORAGE_PATH . '/documents');
+$filePath = $baseDir !== false ? realpath($baseDir . '/' . $documento['file_path']) : false;
+if ($filePath === false || strpos($filePath, $baseDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($filePath)) {
     http_response_code(404);
     echo 'File non trovato';
     exit;
@@ -68,7 +73,9 @@ audit_log('download', 'documenti', $docId, $documento['titolo'] ?? '');
 // Invia file
 header('Content-Description: File Transfer');
 header('Content-Type: application/octet-stream');
+// Sanitizza il nome file per l'header Content-Disposition
 $downloadName = !empty($documento['original_name']) ? $documento['original_name'] : basename($documento['file_path']);
+$downloadName = basename(str_replace(["\r", "\n", '"'], '', $downloadName));
 header('Content-Disposition: attachment; filename="' . $downloadName . '"');
 header('Content-Length: ' . filesize($filePath));
 readfile($filePath);

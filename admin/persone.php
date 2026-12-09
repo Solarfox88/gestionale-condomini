@@ -26,8 +26,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     }
 }
 
+global $pdo;
+
+/**
+ * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
+ * se e' collegata (unita_persone) a unita di condomini dello studio,
+ * e' fornitore di ritenute dello studio, oppure non e' collegata ad
+ * alcun condominio (orfana). super_admin/single-studio -> sempre true.
+ */
+function persona_accessible(int $personaId): bool
+{
+    if (is_super_admin()) return true;
+    $ids = get_tenant_condomini_ids();
+    if ($ids === null) return true;
+    if (!$ids) return false;
+    global $pdo;
+    $in = implode(',', array_map('intval', $ids));
+    $pid = (int)$personaId;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
+    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
+    return $anyLink === 0 && $anyRit === 0;
+}
+
 $search = trim($_GET['q'] ?? '');
-$persone = get_persone();
+$tenantIds = get_tenant_condomini_ids();
+if ($tenantIds === null) {
+    $persone = get_persone();
+} else {
+    // Tenant: persone collegate a condomini dello studio, fornitori di
+    // ritenute dello studio, oppure orfane (non collegate ad alcun condominio)
+    $orphanCond = "NOT EXISTS (SELECT 1 FROM unita_persone up2 JOIN unita_immobiliari ui2 ON ui2.id = up2.unita_id WHERE up2.persona_id = p.id)
+                   AND NOT EXISTS (SELECT 1 FROM ritenute r2 WHERE r2.fornitore_id = p.id)";
+    if ($tenantIds) {
+        $in = implode(',', array_map('intval', $tenantIds));
+        $persone = $pdo->query("SELECT p.* FROM persone p WHERE p.deleted_at IS NULL AND (
+            EXISTS (SELECT 1 FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = p.id AND ui.condominio_id IN ($in))
+            OR EXISTS (SELECT 1 FROM ritenute r WHERE r.fornitore_id = p.id AND r.condominio_id IN ($in))
+            OR ($orphanCond)
+        ) ORDER BY p.cognome ASC, p.nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        // Studio senza condomini: restano raggiungibili solo le orfane
+        $persone = $pdo->query("SELECT p.* FROM persone p WHERE p.deleted_at IS NULL AND $orphanCond ORDER BY p.cognome ASC, p.nome ASC")->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
 if ($search !== '') {
     $persone = array_filter($persone, function($p) use ($search) {
         $hay = strtolower($p['nome'].' '.$p['cognome'].' '.($p['codice_fiscale'] ?? '').' '.($p['email'] ?? '').' '.($p['ragione_sociale'] ?? ''));

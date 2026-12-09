@@ -8,6 +8,13 @@ global $pdo;
 
 $msg = '';
 
+// Le azioni di backup (dump completo DB / storage) sono riservate al super_admin.
+if (isset($_GET['azione']) && !is_super_admin()) {
+    header('HTTP/1.1 403 Forbidden');
+    echo 'Operazione riservata al super admin.';
+    exit;
+}
+
 // Backup SQL export
 if (isset($_GET['azione']) && $_GET['azione'] === 'export_sql') {
     header('Content-Type: application/sql; charset=utf-8');
@@ -130,6 +137,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="col-md-4"><div class="card"><div class="card-body text-center"><h4><?php echo count($tableRows); ?></h4><small>Tabelle</small></div></div></div>
 </div>
 
+<?php if (is_super_admin()): ?>
 <div class="row mb-4">
 <div class="col-md-6">
     <div class="card">
@@ -151,6 +159,9 @@ include __DIR__ . '/../includes/header.php';
     </div>
 </div>
 </div>
+<?php else: ?>
+<div class="alert alert-warning">Le operazioni di backup sono riservate al super admin.</div>
+<?php endif; ?>
 
 <div class="row mb-4">
 <div class="col-md-12">

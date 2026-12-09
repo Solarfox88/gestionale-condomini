@@ -87,9 +87,19 @@ class Riparti
         ]);
     }
 
+    /**
+     * Elimina un riparto solo se non ha gia generato rate: in quel caso la
+     * delete svuoterebbe riparti_dettaglio (CASCADE) lasciando rate orfane.
+     */
     public static function delete(int $id): bool
     {
         global $pdo;
+        $riparto = self::find($id);
+        if (!$riparto) return false;
+        if ($riparto['stato'] === 'rate_generate') return false;
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM rate WHERE riparto_id = :id AND deleted_at IS NULL');
+        $stmt->execute(['id' => $id]);
+        if ((int)$stmt->fetchColumn() > 0) return false;
         $stmt = $pdo->prepare('DELETE FROM riparti WHERE id = :id');
         return $stmt->execute(['id' => $id]);
     }
@@ -112,12 +122,16 @@ class Riparti
         $riparto = self::find($ripartoId);
         if (!$riparto) return false;
 
+        // Non si ricalcola un riparto le cui rate sono gia state emesse:
+        // il ricalcolo svuoterebbe il dettaglio mentre le rate restano.
+        if ($riparto['stato'] === 'rate_generate') return false;
+
         $importoTotale = (float)$riparto['importo_totale'];
         $condominioId = (int)$riparto['condominio_id'];
 
         // Get units filtered by scala if set
         $sqlUnita = "SELECT id, scala, piano, interno, millesimi_proprieta, millesimi_scale, millesimi_ascensore, millesimi_riscaldamento
-                     FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active'";
+                     FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND deleted_at IS NULL";
         $paramsUnita = ['cid' => $condominioId];
         if (!empty($riparto['scala_filtro'])) {
             $sqlUnita .= ' AND scala = :scala';
@@ -149,18 +163,37 @@ class Riparti
             $existingExclusions[(int)$ex['unita_id']] = true;
         }
 
+        // Cache delle rettifiche manuali per unita: al ricalcolo il dettaglio
+        // viene rigenerato e le rettifiche verrebbero perse senza ripristino.
+        $existingRettifiche = [];
+        $stmtRett = $pdo->prepare('SELECT unita_id, importo_rettificato FROM riparti_dettaglio WHERE riparto_id = :rid AND importo_rettificato IS NOT NULL');
+        $stmtRett->execute(['rid' => $ripartoId]);
+        foreach ($stmtRett->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+            $existingRettifiche[(int)$rt['unita_id']] = (float)$rt['importo_rettificato'];
+        }
+
         $pdo->beginTransaction();
         try {
             $del = $pdo->prepare('DELETE FROM riparti_dettaglio WHERE riparto_id = :rid');
             $del->execute(['rid' => $ripartoId]);
 
-            $ins = $pdo->prepare('INSERT INTO riparti_dettaglio (riparto_id, unita_id, millesimi, importo, esclusa) VALUES (:rid, :uid, :mill, :imp, :escl)');
+            $ins = $pdo->prepare('INSERT INTO riparti_dettaglio (riparto_id, unita_id, millesimi, importo, esclusa, importo_rettificato) VALUES (:rid, :uid, :mill, :imp, :escl, :rett)');
+            $insRow = function (int $uid, float $mill, float $imp, int $escl) use ($ins, $ripartoId, $existingRettifiche) {
+                $ins->execute([
+                    'rid' => $ripartoId,
+                    'uid' => $uid,
+                    'mill' => $mill,
+                    'imp' => $imp,
+                    'escl' => $escl,
+                    'rett' => $existingRettifiche[$uid] ?? null,
+                ]);
+            };
 
             // For individual expenses, assign 100% to first unit (user picks unit in detail)
             if ($riparto['tipo_spesa'] === 'individuale') {
                 foreach ($unita as $i => $u) {
                     $imp = ($i === 0) ? $importoTotale : 0;
-                    $ins->execute(['rid' => $ripartoId, 'uid' => (int)$u['id'], 'mill' => 0, 'imp' => $imp, 'escl' => 0]);
+                    $insRow((int)$u['id'], 0, $imp, 0);
                 }
                 self::updateStato($ripartoId, 'calcolato');
                 $pdo->commit();
@@ -189,7 +222,7 @@ class Riparti
 
             foreach ($unitaConMillesimi as $i => $u) {
                 if ($u['esclusa']) {
-                    $ins->execute(['rid' => $ripartoId, 'uid' => $u['id'], 'mill' => $u['millesimi'], 'imp' => 0, 'escl' => 1]);
+                    $insRow($u['id'], $u['millesimi'], 0, 1);
                     continue;
                 }
                 if ($totaleMillesimi > 0) {
@@ -202,7 +235,7 @@ class Riparti
                     $quota = round($importoTotale - $sommaImporti, 2);
                 }
                 $sommaImporti += $quota;
-                $ins->execute(['rid' => $ripartoId, 'uid' => $u['id'], 'mill' => $u['millesimi'], 'imp' => $quota, 'escl' => 0]);
+                $insRow($u['id'], $u['millesimi'], $quota, 0);
             }
 
             self::updateStato($ripartoId, 'calcolato');
@@ -280,6 +313,14 @@ class Riparti
 
         $numRate = max(1, (int)$riparto['num_rate']);
 
+        // Scadenze ancorate al giorno del mese della prima rata: si parte dal
+        // primo del mese + N mesi e poi si imposta il giorno a
+        // min(giorno_origine, giorni del mese). Evita slittamenti tipo
+        // 31 gennaio -> 3 marzo.
+        $baseDate = new DateTime($dataInizioScadenza);
+        $giornoOrigine = (int)$baseDate->format('d');
+        $primoDelMese = (clone $baseDate)->modify('first day of this month');
+
         $pdo->beginTransaction();
         try {
             $ins = $pdo->prepare('INSERT INTO rate (esercizio_id, condominio_id, unita_id, descrizione, importo, scadenza, stato, riparto_id)
@@ -294,7 +335,9 @@ class Riparti
                 $somma = 0;
 
                 for ($r = 0; $r < $numRate; $r++) {
-                    $scadenza = date('Y-m-d', strtotime($dataInizioScadenza . " +{$r} months"));
+                    $scadDate = (clone $primoDelMese)->modify('+' . $r . ' months');
+                    $scadDate->setDate((int)$scadDate->format('Y'), (int)$scadDate->format('m'), min($giornoOrigine, (int)$scadDate->format('t')));
+                    $scadenza = $scadDate->format('Y-m-d');
                     $imp = ($r === $numRate - 1) ? round($importoUnita - $somma, 2) : $importoRata;
                     $somma += $imp;
 
@@ -338,7 +381,7 @@ class Riparti
             SUM(millesimi_ascensore) AS tot_ascensore,
             SUM(millesimi_riscaldamento) AS tot_riscaldamento,
             COUNT(*) AS num_unita
-            FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active'");
+            FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND deleted_at IS NULL");
         $stmt->execute(['cid' => $condominioId]);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     }
@@ -349,7 +392,7 @@ class Riparti
     public static function scaleCondominio(int $condominioId): array
     {
         global $pdo;
-        $stmt = $pdo->prepare("SELECT DISTINCT scala FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND scala IS NOT NULL AND scala != '' ORDER BY scala");
+        $stmt = $pdo->prepare("SELECT DISTINCT scala FROM unita_immobiliari WHERE condominio_id = :cid AND status = 'active' AND deleted_at IS NULL AND scala IS NOT NULL AND scala != '' ORDER BY scala");
         $stmt->execute(['cid' => $condominioId]);
         return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'scala');
     }

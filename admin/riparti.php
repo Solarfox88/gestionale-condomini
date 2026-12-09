@@ -15,11 +15,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('movimenti', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = Riparti::create($_POST);
         $msg = $id ? 'Riparto creato.' : 'Errore.';
         if ($id) audit_log('create', 'riparti', (int)$id);
     } elseif ($azione === 'elimina') {
-        $ok = Riparti::delete((int)$_POST['riparto_id']);
+        $riparto = Riparti::find((int)$_POST['riparto_id']);
+        if ($riparto) require_condominio_access((int)$riparto['condominio_id']);
+        $ok = $riparto && Riparti::delete((int)$_POST['riparto_id']);
         $msg = $ok ? 'Riparto eliminato.' : 'Errore.';
     }
 }

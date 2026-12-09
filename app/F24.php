@@ -187,10 +187,30 @@ class F24
         $stmt->execute(['fid' => $f24Id, 'fid2' => $f24Id]);
     }
 
+    /**
+     * Elimina (soft) un prospetto F24 in transazione: scollega le ritenute
+     * associate e riporta a 'da_versare' solo quelle marcate 'versata' da
+     * questo F24 (data_versamento azzerata), poi marca deleted_at.
+     */
     public static function delete(int $id): bool
     {
         global $pdo;
-        $stmt = $pdo->prepare('UPDATE f24_versamenti SET deleted_at = NOW() WHERE id = :id AND deleted_at IS NULL');
-        return $stmt->execute(['id' => $id]);
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare("UPDATE ritenute r
+                JOIN f24_ritenute fr ON fr.ritenuta_id = r.id
+                SET r.stato = 'da_versare', r.data_versamento = NULL, r.updated_at = NOW()
+                WHERE fr.f24_id = :fid AND r.stato = 'versata' AND r.deleted_at IS NULL");
+            $stmt->execute(['fid' => $id]);
+            $stmt = $pdo->prepare('DELETE FROM f24_ritenute WHERE f24_id = :fid');
+            $stmt->execute(['fid' => $id]);
+            $stmt = $pdo->prepare('UPDATE f24_versamenti SET deleted_at = NOW() WHERE id = :id AND deleted_at IS NULL');
+            $stmt->execute(['id' => $id]);
+            $pdo->commit();
+            return true;
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            return false;
+        }
     }
 }

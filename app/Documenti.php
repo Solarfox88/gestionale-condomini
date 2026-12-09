@@ -51,6 +51,13 @@ function upload_documento(array $file, int $condominioId, string $titolo, string
         return false;
     }
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    // Estensioni coerenti con i MIME ammessi in UPLOAD_ALLOWED_MIME
+    $allowedExt = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'csv'];
+    // Estensioni eseguibili/pericolose: rifiutate a prescindere dal MIME rilevato
+    $forbiddenExt = ['php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phar', 'pht', 'htaccess', 'cgi', 'pl', 'asp', 'aspx', 'jsp', 'sh'];
+    if (in_array($ext, $forbiddenExt, true) || !in_array($ext, $allowedExt, true)) {
+        return false;
+    }
     $uniqueName = uniqid('doc_', true) . '.' . $ext;
     $destDir = STORAGE_PATH . '/documents';
     if (!file_exists($destDir)) {

@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('esercizi', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
+        require_condominio_access((int)($_POST['condominio_id'] ?? 0));
         $id = Preventivi::create($_POST);
         if ($id) {
             $msg = 'Preventivo creato.';
@@ -23,7 +24,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Errore nella creazione.';
         }
     } elseif ($azione === 'elimina') {
-        $ok = Preventivi::delete((int)$_POST['id']);
+        $prev = Preventivi::find((int)$_POST['id']);
+        if ($prev) require_condominio_access((int)$prev['condominio_id']);
+        $ok = $prev && Preventivi::delete((int)$_POST['id']);
         $msg = $ok ? 'Preventivo eliminato.' : 'Errore.';
     }
 }

@@ -58,6 +58,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 
 <hr>
+<?php if (user_can('assemblee', 'scrittura')): ?>
 <h4>Nuova assemblea</h4>
 <form method="post" class="row g-2 mb-3">
     <?php echo csrf_field(); ?>
@@ -72,4 +73,5 @@ include __DIR__ . '/../includes/header.php';
     <div class="col-md-12"><label class="form-label">Ordine del giorno*</label><textarea name="ordine_giorno" class="form-control" rows="2" required></textarea></div>
     <div class="col-auto"><button class="btn btn-primary">Crea</button></div>
 </form>
+<?php endif; ?>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

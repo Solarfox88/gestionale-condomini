@@ -10,6 +10,10 @@ require_permission('comunicazioni', 'lettura');
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('comunicazioni', 'scrittura');
+    // I template sono condivisi tra tutti i tenant: scrittura solo super_admin.
+    if (!is_super_admin()) {
+        $msg = 'La gestione dei template e riservata al super admin.';
+    } else {
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = Comunicazioni::createTemplate($_POST);
@@ -23,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $ok = Comunicazioni::deleteTemplate((int)$_POST['template_id']);
         $msg = $ok ? 'Template eliminato.' : 'Errore.';
         if ($ok) audit_log('delete', 'template_comunicazioni', (int)$_POST['template_id']);
+    }
     }
 }
 
@@ -47,17 +52,20 @@ include __DIR__ . '/../includes/header.php';
     <td><span class="badge bg-secondary"><?php echo h($t['tipo']); ?></span></td>
     <td><?php echo h($t['oggetto']); ?></td>
     <td>
+        <?php if (is_super_admin()): ?>
         <a href="?edit=<?php echo (int)$t['id']; ?>" class="btn btn-sm btn-outline-primary">Modifica</a>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="template_id" value="<?php echo (int)$t['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">Elimina</button>
         </form>
+        <?php endif; ?>
     </td>
 </tr>
 <?php endforeach; ?>
 </tbody>
 </table>
 
+<?php if (is_super_admin()): ?>
 <hr>
 <h4><?php echo $editTpl ? 'Modifica template' : 'Nuovo template'; ?></h4>
 <form method="post">
@@ -96,5 +104,6 @@ include __DIR__ . '/../includes/header.php';
     </div>
 </div>
 </form>
+<?php endif; ?>
 
 <?php include __DIR__ . '/../includes/footer.php'; ?>

@@ -16,12 +16,19 @@ $stmt = $pdo->prepare("SELECT c.* FROM condomini c JOIN condomini_users cu ON cu
 $stmt->execute(['uid' => $userId]);
 $condomini = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Unita associate al condomino (approvate), indicizzate per condominio
+// Unita associate al condomino (approvate), indicizzate per condominio.
+// unita_id NULL => delega sull'intero condominio (vede tutto).
 $myUnita = [];
-$stmtU = $pdo->prepare("SELECT condominio_id, unita_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL AND unita_id IS NOT NULL");
+$condFull = [];    // condominio_id => true (delega totale)
+$stmtU = $pdo->prepare("SELECT condominio_id, unita_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL");
 $stmtU->execute(['uid' => $userId]);
 foreach ($stmtU->fetchAll(PDO::FETCH_ASSOC) as $r) {
-    $myUnita[(int)$r['condominio_id']][] = (int)$r['unita_id'];
+    $cid = (int)$r['condominio_id'];
+    if ($r['unita_id'] === null) {
+        $condFull[$cid] = true;
+    } else {
+        $myUnita[$cid][] = (int)$r['unita_id'];
+    }
 }
 
 $documenti = [];
@@ -32,7 +39,8 @@ foreach ($condomini as $c) {
             $documenti[] = $d;
         } elseif ($d['visibility'] === 'unita'
             && !empty($d['unita_id'])
-            && in_array((int)$d['unita_id'], $myUnita[(int)$d['condominio_id']] ?? [], true)) {
+            && (!empty($condFull[(int)$d['condominio_id']])
+                || in_array((int)$d['unita_id'], $myUnita[(int)$d['condominio_id']] ?? [], true))) {
             $documenti[] = $d;
         }
     }
@@ -48,26 +56,45 @@ $ticketAperti = array_filter($myTickets, fn($t) => !in_array($t['stato'], ['chiu
 $condIds = array_column($condomini, 'id');
 $myRate = []; $myAssemblee = []; $totDovuto = 0; $totPagato = 0; $rateScadute = 0; $pagamentiCount = 0;
 
+// Visibilita per-unita su rate/pagamenti: per condominio delegato vale
+// tutto il condominio, altrimenti solo le unita associate all'utente
+$visParts = []; $visParams = [];
+foreach ($condIds as $cid) {
+    $cid = (int)$cid;
+    if (!empty($condFull[$cid])) {
+        $visParts[] = 'r.condominio_id = ?';
+        $visParams[] = $cid;
+    } elseif (!empty($myUnita[$cid])) {
+        $phU = implode(',', array_fill(0, count($myUnita[$cid]), '?'));
+        $visParts[] = "(r.condominio_id = ? AND r.unita_id IN ($phU))";
+        $visParams[] = $cid;
+        foreach ($myUnita[$cid] as $uid2) {
+            $visParams[] = $uid2;
+        }
+    }
+}
+$visSql = $visParts ? '(' . implode(' OR ', $visParts) . ')' : '1=0';
+
 if ($condIds) {
     $ph = implode(',', array_fill(0, count($condIds), '?'));
     Rate::aggiornaScadute();
 
-    $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, ui.scala, ui.piano, ui.interno FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id WHERE r.condominio_id IN ($ph) AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC LIMIT 10");
-    $stmtR->execute($condIds);
+    $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, ui.scala, ui.piano, ui.interno FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC LIMIT 10");
+    $stmtR->execute($visParams);
     $myRate = $stmtR->fetchAll(PDO::FETCH_ASSOC);
 
-    $stmtTot = $pdo->prepare("SELECT COALESCE(SUM(r.importo),0) FROM rate r WHERE r.condominio_id IN ($ph) AND r.stato IN ('da_pagare','parziale','scaduta')");
-    $stmtTot->execute($condIds);
+    $stmtTot = $pdo->prepare("SELECT COALESCE(SUM(r.importo),0) FROM rate r WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta')");
+    $stmtTot->execute($visParams);
     $totDovuto = (float)$stmtTot->fetchColumn();
 
-    $stmtPag = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0), COUNT(pg.id) FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE r.condominio_id IN ($ph)");
-    $stmtPag->execute($condIds);
+    $stmtPag = $pdo->prepare("SELECT COALESCE(SUM(pg.importo),0), COUNT(pg.id) FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id WHERE $visSql AND pg.deleted_at IS NULL AND r.deleted_at IS NULL");
+    $stmtPag->execute($visParams);
     $pagRow = $stmtPag->fetch(PDO::FETCH_NUM);
     $totPagato = (float)$pagRow[0];
     $pagamentiCount = (int)$pagRow[1];
 
-    $stmtSc = $pdo->prepare("SELECT COUNT(*) FROM rate r WHERE r.condominio_id IN ($ph) AND r.stato='scaduta'");
-    $stmtSc->execute($condIds);
+    $stmtSc = $pdo->prepare("SELECT COUNT(*) FROM rate r WHERE $visSql AND r.deleted_at IS NULL AND r.stato='scaduta'");
+    $stmtSc->execute($visParams);
     $rateScadute = (int)$stmtSc->fetchColumn();
 
     $stmtA = $pdo->prepare("SELECT a.*, c.nome AS condominio_nome FROM assemblee a JOIN condomini c ON c.id=a.condominio_id WHERE a.condominio_id IN ($ph) AND a.data_prima_convocazione >= CURDATE() ORDER BY a.data_prima_convocazione ASC LIMIT 5");
@@ -77,7 +104,15 @@ if ($condIds) {
 
 $comNonLette = 0;
 try {
-    $stmtCom = $pdo->prepare("SELECT COUNT(DISTINCT c.id) FROM comunicazioni_destinatari cd JOIN comunicazioni c ON c.id=cd.comunicazione_id JOIN condomini_users cu ON cu.condominio_id=c.condominio_id WHERE cu.user_id=:uid AND cu.approved_at IS NOT NULL AND c.stato='inviata' AND cd.letto_at IS NULL");
+    // Stesso match destinatario di comunicazioni.php: email utente oppure
+    // persona collegata in unita_persone
+    $stmtCom = $pdo->prepare("SELECT COUNT(DISTINCT c.id) FROM comunicazioni_destinatari cd
+                              JOIN comunicazioni c ON c.id=cd.comunicazione_id
+                              JOIN condomini_users cu ON cu.condominio_id=c.condominio_id
+                              JOIN users u ON u.id=cu.user_id
+                              WHERE cu.user_id=:uid AND cu.approved_at IS NOT NULL AND c.stato='inviata' AND cd.letto_at IS NULL
+                              AND (cd.email = u.email
+                                   OR cd.persona_id IN (SELECT up.persona_id FROM unita_persone up WHERE up.user_id = u.id))");
     $stmtCom->execute(['uid' => $userId]);
     $comNonLette = (int)$stmtCom->fetchColumn();
 } catch (Exception $e) {}
@@ -86,6 +121,12 @@ include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Area Condomino</h2>
 <p>Benvenuto, <strong><?php echo h($_SESSION['user']['name']); ?></strong></p>
+
+<?php if (($_GET['msg'] ?? '') === 'ticket_creato'): ?>
+<div class="alert alert-success">Ticket creato con successo.</div>
+<?php elseif (($_GET['msg'] ?? '') === 'errore'): ?>
+<div class="alert alert-danger">Si e verificato un errore. Riprova.</div>
+<?php endif; ?>
 
 <div class="row mb-4">
     <div class="col-md-2 mb-3"><div class="card text-bg-primary"><div class="card-body text-center"><h4><?php echo count($condomini); ?></h4><small>Condomini</small></div></div></div>

@@ -18,12 +18,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $blocked = false;
         if ($pag && !empty($pag['rata_id'])) {
             $rata = Rate::find((int)$pag['rata_id']);
-            if ($rata && Esercizi::isChiuso((int)$rata['esercizio_id'])) $blocked = true;
+            if ($rata) {
+                // Il condominio del pagamento si risolve via rata collegata
+                require_condominio_access((int)$rata['condominio_id']);
+                if (Esercizi::isChiuso((int)$rata['esercizio_id'])) $blocked = true;
+            }
         }
         if ($blocked) {
             $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
         } else {
-            $ok = Pagamenti::delete((int)$_POST['id']);
+            $ok = $pag && Pagamenti::delete((int)$_POST['id']);
             if ($ok) audit_log('soft_delete', 'pagamenti', (int)$_POST['id']);
             $msg = $ok ? 'Pagamento archiviato.' : 'Errore.';
         }

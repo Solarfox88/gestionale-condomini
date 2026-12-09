@@ -29,10 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $vid = Preventivi::addVoce($id, $_POST);
         $msg = $vid ? 'Voce aggiunta.' : 'Errore.';
     } elseif ($azione === 'aggiorna_voce') {
-        $ok = Preventivi::updateVoce((int)$_POST['voce_id'], $_POST);
+        // La voce deve appartenere a questo preventivo.
+        $ok = Preventivi::updateVoce((int)$_POST['voce_id'], $_POST, $id);
         $msg = $ok ? 'Voce aggiornata.' : 'Errore.';
     } elseif ($azione === 'elimina_voce') {
-        $ok = Preventivi::deleteVoce((int)$_POST['voce_id']);
+        $ok = Preventivi::deleteVoce((int)$_POST['voce_id'], $id);
         $msg = $ok ? 'Voce eliminata.' : 'Errore.';
     } elseif ($azione === 'approva') {
         if (Preventivi::update($id, ['titolo' => $preventivo['titolo'], 'stato' => 'approvato', 'note' => $preventivo['note']])) {
@@ -51,7 +52,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2><?php echo h($preventivo['titolo']); ?> <?php echo stato_badge($preventivo['stato']); ?></h2>
     <div>
-        <?php if ($preventivo['stato'] === 'bozza'): ?>
+        <?php if (user_can('esercizi', 'scrittura') && $preventivo['stato'] === 'bozza'): ?>
         <form method="post" class="d-inline" onsubmit="return confirm('Approvare il preventivo?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="approva">
             <button class="btn btn-success btn-sm">Approva</button>
@@ -93,7 +94,7 @@ include __DIR__ . '/../includes/header.php';
 <div class="col-md-8">
 <h4>Voci di preventivo</h4>
 <table class="table table-bordered table-striped table-sm">
-<thead><tr><th>Categoria</th><th>Descrizione</th><th>Tipo</th><th class="text-end">Importo previsto</th><th>Azioni</th></tr></thead>
+<thead><tr><th>Categoria</th><th>Descrizione</th><th>Tipo</th><th class="text-end">Importo previsto</th><?php if (user_can('esercizi', 'scrittura')): ?><th>Azioni</th><?php endif; ?></tr></thead>
 <tbody>
 <?php foreach ($voci as $v): ?>
 <tr>
@@ -101,31 +102,34 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo h($v['descrizione']); ?></td>
     <td><?php echo $v['tipo'] === 'entrata' ? '<span class="text-success">Entrata</span>' : '<span class="text-danger">Uscita</span>'; ?></td>
     <td class="text-end">&euro; <?php echo format_euro((float)$v['importo_previsto']); ?></td>
+    <?php if (user_can('esercizi', 'scrittura')): ?>
     <td>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina_voce"><input type="hidden" name="voce_id" value="<?php echo (int)$v['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">X</button>
         </form>
     </td>
+    <?php endif; ?>
 </tr>
 <?php endforeach; ?>
-<?php if (empty($voci)): ?><tr><td colspan="5" class="text-muted">Nessuna voce. Aggiungi le voci del preventivo.</td></tr><?php endif; ?>
+<?php if (empty($voci)): ?><tr><td colspan="<?php echo user_can('esercizi', 'scrittura') ? 5 : 4; ?>" class="text-muted">Nessuna voce. Aggiungi le voci del preventivo.</td></tr><?php endif; ?>
 </tbody>
 <tfoot>
 <tr class="table-secondary fw-bold">
     <td colspan="3">Totale uscite previste</td>
     <td class="text-end">&euro; <?php echo format_euro((float)$totali['uscite_previste']); ?></td>
-    <td></td>
+    <?php if (user_can('esercizi', 'scrittura')): ?><td></td><?php endif; ?>
 </tr>
 <tr class="table-secondary fw-bold">
     <td colspan="3">Totale entrate previste</td>
     <td class="text-end">&euro; <?php echo format_euro((float)$totali['entrate_previste']); ?></td>
-    <td></td>
+    <?php if (user_can('esercizi', 'scrittura')): ?><td></td><?php endif; ?>
 </tr>
 </tfoot>
 </table>
 </div>
 <div class="col-md-4">
+<?php if (user_can('esercizi', 'scrittura')): ?>
 <h4>Aggiungi voce</h4>
 <form method="post">
     <?php echo csrf_field(); ?><input type="hidden" name="azione" value="aggiungi_voce">
@@ -161,6 +165,7 @@ include __DIR__ . '/../includes/header.php';
     </select></div>
     <button class="btn btn-primary">Salva</button>
 </form>
+<?php endif; ?>
 </div>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

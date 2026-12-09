@@ -31,7 +31,15 @@ switch ($tipo) {
     case 'persone':
         $titolo = 'Report Persone';
         $headers = ['ID','Cognome','Nome','Tipo','CF','Email','Telefono'];
-        foreach (get_persone() as $r) $rows[] = [$r['id'], h($r['cognome']), h($r['nome']), h($r['tipo']), h($r['codice_fiscale'] ?? ''), h($r['email'] ?? ''), h($r['telefono'] ?? '')];
+        // persone non ha condominio_id: filtro tenant via unita_persone -> unita -> condomini (come export.php)
+        global $pdo;
+        $tf = tenant_condomini_filter('c');
+        if ($tf !== '') {
+            $persone = $pdo->query("SELECT DISTINCT p.* FROM persone p JOIN unita_persone up ON up.persona_id=p.id JOIN unita_immobiliari ui ON ui.id=up.unita_id JOIN condomini c ON c.id=ui.condominio_id WHERE p.deleted_at IS NULL" . $tf . " ORDER BY p.cognome,p.nome")->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $persone = get_persone();
+        }
+        foreach ($persone as $r) $rows[] = [$r['id'], h($r['cognome']), h($r['nome']), h($r['tipo']), h($r['codice_fiscale'] ?? ''), h($r['email'] ?? ''), h($r['telefono'] ?? '')];
         break;
     case 'movimenti':
         $titolo = 'Report Movimenti';

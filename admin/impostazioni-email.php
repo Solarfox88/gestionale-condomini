@@ -12,9 +12,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'salva') {
-        EmailService::saveConfig($_POST);
-        $msg = 'Configurazione SMTP salvata.';
-        audit_log('update', 'impostazioni', 0);
+        // La configurazione SMTP e' globale: scrittura riservata al super_admin.
+        if (!is_super_admin()) {
+            $msg = 'La configurazione SMTP puo essere modificata solo dal super admin.';
+        } else {
+            $data = $_POST;
+            // Password vuota = mantieni quella esistente (non viene mai ripopolata nel form).
+            if (($data['smtp_password'] ?? '') === '') {
+                unset($data['smtp_password']);
+            }
+            EmailService::saveConfig($data);
+            $msg = 'Configurazione SMTP salvata.';
+            audit_log('update', 'impostazioni', 0);
+        }
     } elseif ($azione === 'test') {
         $result = EmailService::testConnection();
         $msg = ($result === true) ? 'Connessione SMTP riuscita!' : 'Test: ' . $result;
@@ -67,7 +77,8 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <div class="col-md-4">
         <label class="form-label">Password</label>
-        <input type="password" name="smtp_password" class="form-control" value="<?php echo h($config['smtp_password']); ?>">
+        <input type="password" name="smtp_password" class="form-control" value="" placeholder="<?php echo $config['smtp_password'] !== '' ? '•••••••• (impostata)' : 'Password SMTP'; ?>" autocomplete="new-password">
+        <small class="text-muted">Lasciare vuoto per mantenere la password attuale.</small>
     </div>
     <div class="col-md-4">
         <label class="form-label">Crittografia</label>
@@ -93,7 +104,11 @@ include __DIR__ . '/../includes/header.php';
         </div>
         <small class="text-muted">Disattiva solo se il server SMTP usa certificati self-signed.</small>
     </div>
+    <?php if (is_super_admin()): ?>
     <div class="col-12"><button type="submit" class="btn btn-primary">Salva configurazione</button></div>
+    <?php else: ?>
+    <div class="col-12"><small class="text-muted">Solo il super admin puo modificare la configurazione SMTP.</small></div>
+    <?php endif; ?>
 </div>
 </form>
 </div>

@@ -10,6 +10,10 @@ require_permission('esercizi', 'lettura');
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('esercizi', 'scrittura');
+    // Le categorie spesa sono condivise tra i tenant: scrittura solo super_admin.
+    if (!is_super_admin()) {
+        $msg = 'La gestione delle categorie spesa e riservata al super admin.';
+    } else {
     $azione = $_POST['azione'] ?? '';
     if ($azione === 'crea') {
         $id = CategorieSpesa::create($_POST);
@@ -20,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     } elseif ($azione === 'elimina') {
         $ok = CategorieSpesa::delete((int)$_POST['id']);
         $msg = $ok ? 'Categoria eliminata.' : 'Errore nell\'eliminazione.';
+    }
     }
 }
 
@@ -45,6 +50,7 @@ include __DIR__ . '/../includes/header.php';
     <td><?php echo h($cat['tipo_default']); ?></td>
     <td><?php echo h($cat['descrizione'] ?? ''); ?></td>
     <td>
+        <?php if (is_super_admin()): ?>
         <a href="?edit=<?php echo (int)$cat['id']; ?>" class="btn btn-sm btn-secondary">Modifica</a>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?>
@@ -52,12 +58,14 @@ include __DIR__ . '/../includes/header.php';
             <input type="hidden" name="id" value="<?php echo (int)$cat['id']; ?>">
             <button class="btn btn-sm btn-danger">Elimina</button>
         </form>
+        <?php endif; ?>
     </td>
 </tr>
 <?php endforeach; ?>
 </tbody>
 </table>
 </div>
+<?php if (is_super_admin()): ?>
 <div class="col-md-4">
 <?php if ($edit): ?>
 <h4>Modifica categoria</h4>
@@ -95,5 +103,6 @@ include __DIR__ . '/../includes/header.php';
 </form>
 <?php endif; ?>
 </div>
+<?php endif; ?>
 </div>
 <?php include __DIR__ . '/../includes/footer.php'; ?>

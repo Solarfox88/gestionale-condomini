@@ -16,7 +16,7 @@ $sql = "SELECT d.*, c.nome AS cond_nome, u.name AS user_nome
     FROM documenti d
     LEFT JOIN condomini c ON c.id = d.condominio_id
     LEFT JOIN users u ON u.id = d.uploaded_by
-    WHERE 1=1";
+    WHERE 1=1" . tenant_condomini_filter('c');
 $params = [];
 if ($condId) { $sql .= ' AND d.condominio_id = :cid'; $params['cid'] = $condId; }
 if ($categoria) { $sql .= ' AND d.categoria = :cat'; $params['cat'] = $categoria; }

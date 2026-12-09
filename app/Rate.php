@@ -58,6 +58,8 @@ class Rate
         global $pdo;
         $rata = self::find($rataId);
         if (!$rata || !empty($rata['deleted_at'])) return false;
+        if ((float)$data['importo'] <= 0) return false;
+        if ($rata['stato'] === 'pagata') return false;
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare('INSERT INTO pagamenti (rata_id,persona_id,data_pagamento,importo,metodo,riferimento,note) VALUES (:rata_id,:persona_id,:data_pagamento,:importo,:metodo,:riferimento,:note)');
@@ -89,7 +91,8 @@ class Rate
             $stato = 'pagata';
         } elseif ($tot > 0) {
             $stato = 'parziale';
-        } elseif (strtotime($rata['scadenza']) < time()) {
+        } elseif ($rata['scadenza'] < date('Y-m-d')) {
+            // Coerente con aggiornaScadute(): scaduta solo se scadenza < oggi.
             $stato = 'scaduta';
         } else {
             $stato = 'da_pagare';
@@ -98,6 +101,11 @@ class Rate
         $upd->execute(['stato' => $stato, 'id' => $rataId]);
     }
 
+    /**
+     * Persiste lo stato 'scaduta' solo sulle rate 'da_pagare' scadute.
+     * Una rata 'parziale' scaduta resta 'parziale' (conserva l'informazione
+     * del pagamento parziale) ed e' comunque conteggiata nella morosita'.
+     */
     public static function aggiornaScadute(): void
     {
         global $pdo;

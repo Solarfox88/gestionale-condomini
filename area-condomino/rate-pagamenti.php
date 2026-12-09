@@ -10,31 +10,61 @@ global $pdo;
 
 Rate::aggiornaScadute();
 
+// Visibilita per-unita: associazioni approvate in condomini_users.
+// unita_id NULL => delega sull'intero condominio (vede tutte le rate);
+// altrimenti solo le rate delle unita indicate.
 $condIds = [];
-$stmt = $pdo->prepare("SELECT condominio_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL");
+$condUnita = [];   // condominio_id => [unita_id, ...]
+$condFull = [];    // condominio_id => true (delega totale)
+$stmt = $pdo->prepare("SELECT condominio_id, unita_id FROM condomini_users WHERE user_id = :uid AND approved_at IS NOT NULL");
 $stmt->execute(['uid' => $userId]);
-$condIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    $cid = (int)$row['condominio_id'];
+    $condIds[$cid] = $cid;
+    if ($row['unita_id'] === null) {
+        $condFull[$cid] = true;
+    } else {
+        $condUnita[$cid][] = (int)$row['unita_id'];
+    }
+}
+$condIds = array_values($condIds);
+
+// Clausola di visibilita sulle rate: per condominio delegato vale tutto il
+// condominio, altrimenti solo le unita associate all'utente
+$visParts = []; $visParams = [];
+foreach ($condIds as $cid) {
+    if (!empty($condFull[$cid])) {
+        $visParts[] = 'r.condominio_id = ?';
+        $visParams[] = $cid;
+    } elseif (!empty($condUnita[$cid])) {
+        $phU = implode(',', array_fill(0, count($condUnita[$cid]), '?'));
+        $visParts[] = "(r.condominio_id = ? AND r.unita_id IN ($phU))";
+        $visParams[] = $cid;
+        foreach ($condUnita[$cid] as $uid2) {
+            $visParams[] = $uid2;
+        }
+    }
+}
+$visSql = $visParts ? '(' . implode(' OR ', $visParts) . ')' : '1=0';
 
 $filtro = $_GET['filtro'] ?? 'aperte';
 $myRate = []; $myPagamenti = []; $totDovuto = 0; $totPagato = 0;
 
-if ($condIds) {
-    $ph = implode(',', array_fill(0, count($condIds), '?'));
-
+if ($visParts) {
     if ($filtro === 'pagate') {
         $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, c.iban AS condominio_iban, ui.scala, ui.piano, ui.interno
                                 FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id
-                                WHERE r.condominio_id IN ($ph) AND r.stato='pagata' ORDER BY r.scadenza DESC");
+                                WHERE $visSql AND r.deleted_at IS NULL AND r.stato='pagata' ORDER BY r.scadenza DESC");
     } else {
         $stmtR = $pdo->prepare("SELECT r.*, c.nome AS condominio_nome, c.iban AS condominio_iban, ui.scala, ui.piano, ui.interno
                                 FROM rate r JOIN condomini c ON c.id=r.condominio_id JOIN unita_immobiliari ui ON ui.id=r.unita_id
-                                WHERE r.condominio_id IN ($ph) AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC");
+                                WHERE $visSql AND r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale','scaduta') ORDER BY r.scadenza ASC");
     }
-    $stmtR->execute($condIds);
+    $stmtR->execute($visParams);
     $myRate = $stmtR->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($myRate as &$r) {
-        $stmtP = $pdo->prepare("SELECT SUM(importo) FROM pagamenti WHERE rata_id = :rid");
+        $stmtP = $pdo->prepare("SELECT SUM(importo) FROM pagamenti WHERE rata_id = :rid AND deleted_at IS NULL");
         $stmtP->execute(['rid' => $r['id']]);
         $r['pagato'] = (float)$stmtP->fetchColumn();
         $r['residuo'] = (float)$r['importo'] - $r['pagato'];
@@ -45,8 +75,8 @@ if ($condIds) {
 
     $stmtPag = $pdo->prepare("SELECT pg.*, r.descrizione AS rata_desc, c.nome AS condominio_nome
                               FROM pagamenti pg JOIN rate r ON r.id=pg.rata_id JOIN condomini c ON c.id=r.condominio_id
-                              WHERE r.condominio_id IN ($ph) ORDER BY pg.data_pagamento DESC LIMIT 50");
-    $stmtPag->execute($condIds);
+                              WHERE $visSql AND pg.deleted_at IS NULL AND r.deleted_at IS NULL ORDER BY pg.data_pagamento DESC LIMIT 50");
+    $stmtPag->execute($visParams);
     $myPagamenti = $stmtPag->fetchAll(PDO::FETCH_ASSOC);
 }
 

@@ -75,9 +75,65 @@ class Assemblee
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Registra/aggiorna una presenza. Verifiche:
+     * - persona e delegante devono essere associati al condominio
+     *   dell'assemblea (via unita_persone), l'unita deve appartenere al
+     *   condominio: niente ID estranei;
+     * - se il delegante e' gia' presente in assemblea la delega viene
+     *   rifiutata (doppio conteggio dei millesimi);
+     * - i millesimi della delega sono la SOMMA dei millesimi_proprieta di
+     *   tutte le unita del delegante nel condominio, non solo della prima.
+     */
     public static function salvaPresenza(int $assembleaId, int $personaId, ?int $unitaId, bool $presente, ?int $delegatoDa, float $millesimi): bool
     {
         global $pdo;
+        $stmtA = $pdo->prepare('SELECT condominio_id FROM assemblee WHERE id=:aid');
+        $stmtA->execute(['aid' => $assembleaId]);
+        $condominioId = (int)$stmtA->fetchColumn();
+        if (!$condominioId) return false;
+
+        // La persona presente/delegata deve essere associata al condominio.
+        $stmtBel = $pdo->prepare("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = :pid AND ui.condominio_id = :cid AND ui.deleted_at IS NULL");
+        $stmtBel->execute(['pid' => $personaId, 'cid' => $condominioId]);
+        if ((int)$stmtBel->fetchColumn() === 0) return false;
+
+        // L'unita indicata deve appartenere al condominio dell'assemblea.
+        if ($unitaId) {
+            $stmtU = $pdo->prepare('SELECT condominio_id FROM unita_immobiliari WHERE id = :uid AND deleted_at IS NULL');
+            $stmtU->execute(['uid' => $unitaId]);
+            if ((int)$stmtU->fetchColumn() !== $condominioId) return false;
+        }
+
+        if ($delegatoDa) {
+            if ($delegatoDa === $personaId) return false;
+            // Il delegante deve essere associato al condominio.
+            $stmtBel->execute(['pid' => $delegatoDa, 'cid' => $condominioId]);
+            if ((int)$stmtBel->fetchColumn() === 0) return false;
+            // Blocco doppio conteggio: delegante gia' presente in assemblea.
+            $stmtDup = $pdo->prepare('SELECT COUNT(*) FROM assemblee_presenze WHERE assemblea_id=:aid AND persona_id=:pid AND presente=1');
+            $stmtDup->execute(['aid' => $assembleaId, 'pid' => $delegatoDa]);
+            if ((int)$stmtDup->fetchColumn() > 0) return false;
+
+            // Default: unita (prima) e millesimi (somma di TUTTE le unita
+            // del delegante nel condominio).
+            if (!$unitaId) {
+                $stmtDU = $pdo->prepare("SELECT up.unita_id FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = :pid AND ui.condominio_id = :cid AND ui.deleted_at IS NULL LIMIT 1");
+                $stmtDU->execute(['pid' => $delegatoDa, 'cid' => $condominioId]);
+                $du = $stmtDU->fetchColumn();
+                if ($du) $unitaId = (int)$du;
+            }
+            if ($millesimi <= 0) {
+                $stmtSM = $pdo->prepare("SELECT COALESCE(SUM(ui.millesimi_proprieta),0) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = :pid AND ui.condominio_id = :cid AND ui.deleted_at IS NULL AND up.ruolo IN ('proprietario','comproprietario')");
+                $stmtSM->execute(['pid' => $delegatoDa, 'cid' => $condominioId]);
+                $millesimi = (float)$stmtSM->fetchColumn();
+            }
+        } elseif ($millesimi <= 0 && $unitaId) {
+            $stmtM = $pdo->prepare('SELECT millesimi_proprieta FROM unita_immobiliari WHERE id = :id');
+            $stmtM->execute(['id' => $unitaId]);
+            $millesimi = (float)$stmtM->fetchColumn();
+        }
+
         $check = $pdo->prepare('SELECT id FROM assemblee_presenze WHERE assemblea_id=:aid AND persona_id=:pid');
         $check->execute(['aid' => $assembleaId, 'pid' => $personaId]);
         if ($check->fetch()) {

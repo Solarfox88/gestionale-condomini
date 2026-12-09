@@ -8,9 +8,38 @@ require_login();
 require_admin();
 require_permission('persone', 'lettura');
 
+global $pdo;
+
+/**
+ * Persone non ha condominio_id: una persona e' raggiungibile dal tenant
+ * se e' collegata (unita_persone) a unita di condomini dello studio,
+ * e' fornitore di ritenute dello studio, oppure non e' collegata ad
+ * alcun condominio (orfana). super_admin/single-studio -> sempre true.
+ */
+function persona_accessible(int $personaId): bool
+{
+    if (is_super_admin()) return true;
+    $ids = get_tenant_condomini_ids();
+    if ($ids === null) return true;
+    if (!$ids) return false;
+    global $pdo;
+    $in = implode(',', array_map('intval', $ids));
+    $pid = (int)$personaId;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid AND ui.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    if ((int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid AND r.condominio_id IN ($in)")->fetchColumn() > 0) return true;
+    $anyLink = (int)$pdo->query("SELECT COUNT(*) FROM unita_persone up JOIN unita_immobiliari ui ON ui.id = up.unita_id WHERE up.persona_id = $pid")->fetchColumn();
+    $anyRit = (int)$pdo->query("SELECT COUNT(*) FROM ritenute r WHERE r.fornitore_id = $pid")->fetchColumn();
+    return $anyLink === 0 && $anyRit === 0;
+}
+
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $persona = get_persona($id);
 if (!$persona) { echo 'Persona non trovata.'; exit; }
+if (!persona_accessible($id)) {
+    header('HTTP/1.1 403 Forbidden');
+    echo 'Accesso negato a questa persona.';
+    exit;
+}
 
 $msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {

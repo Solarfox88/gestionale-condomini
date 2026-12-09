@@ -10,6 +10,12 @@ require_permission('comunicazioni', 'lettura');
 $id = (int)($_GET['id'] ?? 0);
 $msg = $_GET['msg'] ?? '';
 
+// Il controllo tenant va fatto PRIMA di qualunque azione POST:
+// altrimenti invio/archiviazione aggirerebbero l'isolamento (IDOR).
+$com = Comunicazioni::find($id);
+if (!$com) { header('Location: ' . url('/admin/comunicazioni.php')); exit; }
+require_condominio_access((int)$com['condominio_id']);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('comunicazioni', 'scrittura');
     $azione = $_POST['azione'] ?? '';
@@ -31,9 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     }
 }
 
+// Ricarica il record dopo eventuali azioni POST
 $com = Comunicazioni::find($id);
 if (!$com) { header('Location: ' . url('/admin/comunicazioni.php')); exit; }
-require_condominio_access((int)$com['condominio_id']);
 
 require_once __DIR__ . '/../app/Assemblee.php';
 $assemblee = Assemblee::all((int)$com['condominio_id']);
