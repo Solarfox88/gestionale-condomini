@@ -85,6 +85,14 @@ include __DIR__ . '/../includes/header.php';
         <label class="form-label">Nome mittente</label>
         <input type="text" name="smtp_from_name" class="form-control" value="<?php echo h($config['smtp_from_name']); ?>">
     </div>
+    <div class="col-12">
+        <input type="hidden" name="smtp_verify_peer" value="0">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="smtp_verify_peer" value="1" id="smtpVerifyPeer" <?php echo ($config['smtp_verify_peer'] ?? '1')==='1'?'checked':''; ?>>
+            <label class="form-check-label" for="smtpVerifyPeer">Verifica certificato SSL/TLS del server (consigliato)</label>
+        </div>
+        <small class="text-muted">Disattiva solo se il server SMTP usa certificati self-signed.</small>
+    </div>
     <div class="col-12"><button type="submit" class="btn btn-primary">Salva configurazione</button></div>
 </div>
 </form>

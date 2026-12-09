@@ -25,20 +25,30 @@ $persone = get_persone();
 $numPersone = count($persone);
 
 global $pdo;
-$ticketAperti = $pdo->query("SELECT COUNT(*) FROM ticket WHERE stato NOT IN ('chiuso','risolto','respinto')")->fetchColumn();
-$rateScadenza = $pdo->query("SELECT COUNT(*) FROM rate WHERE stato IN ('da_pagare','parziale') AND scadenza <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)")->fetchColumn();
-$morositaTot = $pdo->query("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id),0)),0) FROM rate r WHERE r.stato IN ('scaduta','parziale','da_pagare')")->fetchColumn();
-$saldoMov = $pdo->query("SELECT COALESCE(SUM(CASE WHEN tipo='entrata' THEN importo ELSE -importo END),0) FROM movimenti")->fetchColumn();
+// Filtro tenant: tutte le KPI aggregano solo i condomini dello studio corrente
+$tf = tenant_condomini_filter('c');
+$ticketAperti = $pdo->query("SELECT COUNT(*) FROM ticket t JOIN condomini c ON c.id=t.condominio_id WHERE t.stato NOT IN ('chiuso','risolto','respinto')" . $tf)->fetchColumn();
+$rateScadenza = $pdo->query("SELECT COUNT(*) FROM rate r JOIN condomini c ON c.id=r.condominio_id WHERE r.deleted_at IS NULL AND r.stato IN ('da_pagare','parziale') AND r.scadenza <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)" . $tf)->fetchColumn();
+$morositaTot = $pdo->query("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0)),0) FROM rate r JOIN condomini c ON c.id=r.condominio_id WHERE r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')" . $tf)->fetchColumn();
+$saldoMov = $pdo->query("SELECT COALESCE(SUM(CASE WHEN m.tipo='entrata' THEN m.importo ELSE -m.importo END),0) FROM movimenti m JOIN condomini c ON c.id=m.condominio_id WHERE m.deleted_at IS NULL" . $tf)->fetchColumn();
 
-$documentiRecenti = $pdo->query("SELECT d.titolo, d.created_at, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON c.id=d.condominio_id ORDER BY d.created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
-$prossimeAssemblee = Assemblee::prossime(5);
+$documentiRecenti = $pdo->query("SELECT d.titolo, d.created_at, c.nome AS condominio_nome FROM documenti d JOIN condomini c ON c.id=d.condominio_id WHERE 1=1" . $tf . " ORDER BY d.created_at DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
+$prossimeAssemblee = Assemblee::prossime(20);
+$tenantIds = get_tenant_condomini_ids();
+if ($tenantIds !== null) {
+    $prossimeAssemblee = array_values(array_filter($prossimeAssemblee, function ($a) use ($tenantIds) {
+        return in_array((int)$a['condominio_id'], $tenantIds, true);
+    }));
+}
+$prossimeAssemblee = array_slice($prossimeAssemblee, 0, 5);
 
-$eserciziAperti = $pdo->query("SELECT e.id, e.nome, e.stato, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id WHERE e.stato='aperto' ORDER BY e.data_inizio DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
-$numPreventivi = $pdo->query("SELECT COUNT(*) FROM preventivi")->fetchColumn();
+$eserciziAperti = $pdo->query("SELECT e.id, e.nome, e.stato, c.nome AS condominio_nome FROM esercizi e JOIN condomini c ON c.id=e.condominio_id WHERE e.stato='aperto'" . $tf . " ORDER BY e.data_inizio DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC);
+$numPreventivi = $pdo->query("SELECT COUNT(*) FROM preventivi p JOIN condomini c ON c.id=p.condominio_id WHERE 1=1" . $tf)->fetchColumn();
 
 include __DIR__ . '/../includes/header.php';
 ?>
 <h1>Dashboard Amministratore</h1>
+<?php render_studio_switcher(); ?>
 
 <div class="row mb-4">
     <div class="col-md-3 mb-3">

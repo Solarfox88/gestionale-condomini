@@ -35,6 +35,8 @@ $com = Comunicazioni::find($id);
 if (!$com) { header('Location: ' . url('/admin/comunicazioni.php')); exit; }
 require_condominio_access((int)$com['condominio_id']);
 
+require_once __DIR__ . '/../app/Assemblee.php';
+$assemblee = Assemblee::all((int)$com['condominio_id']);
 $destinatari = Comunicazioni::getDestinatari($id);
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -54,6 +56,7 @@ include __DIR__ . '/../includes/header.php';
             <tr><th>Destinatari</th><td><?php echo h(ucfirst($com['destinatari_tipo'])); ?><?php echo $com['destinatari_filtro'] ? ' — ' . h($com['destinatari_filtro']) : ''; ?></td></tr>
             <tr><th>Stato</th><td><?php echo stato_badge($com['stato']); ?></td></tr>
             <tr><th>Creato da</th><td><?php echo h($com['creato_da_nome'] ?? ''); ?></td></tr>
+            <?php if (!empty($com['assemblea_id'])): ?><tr><th>Assemblea</th><td><?php echo h($com['assemblea_titolo'] ?? ('#' . (int)$com['assemblea_id'])); ?></td></tr><?php endif; ?>
             <tr><th>Data creazione</th><td><?php echo date('d/m/Y H:i', strtotime($com['created_at'])); ?></td></tr>
             <?php if ($com['inviata_at']): ?><tr><th>Inviata il</th><td><?php echo date('d/m/Y H:i', strtotime($com['inviata_at'])); ?></td></tr><?php endif; ?>
         </table>
@@ -81,7 +84,7 @@ include __DIR__ . '/../includes/header.php';
             <div class="col-md-4">
                 <label class="form-label">Destinatari</label>
                 <select name="destinatari_tipo" class="form-select">
-                    <?php foreach (['tutti','scala','unita','persona'] as $dt): ?>
+                    <?php foreach (['tutti','scala','unita','persona','morosi'] as $dt): ?>
                     <option value="<?php echo $dt; ?>" <?php echo $com['destinatari_tipo']===$dt?'selected':''; ?>><?php echo ucfirst($dt); ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -91,6 +94,27 @@ include __DIR__ . '/../includes/header.php';
                 <input type="text" name="destinatari_filtro" class="form-control" value="<?php echo h($com['destinatari_filtro'] ?? ''); ?>">
             </div>
         </div>
+        <div class="row g-2 mb-3" id="wrapAssemblea" style="display:none;">
+            <div class="col-md-8">
+                <label class="form-label">Assemblea collegata</label>
+                <select name="assemblea_id" class="form-select">
+                    <option value="">Nessuna</option>
+                    <?php foreach ($assemblee as $a): ?>
+                    <option value="<?php echo (int)$a['id']; ?>" <?php echo (int)($com['assemblea_id'] ?? 0)===(int)$a['id']?'selected':''; ?>><?php echo h($a['titolo']); ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <small class="text-muted">Per {data_prima}, {data_seconda}, {luogo}, {ordine_giorno}, {data_assemblea}</small>
+            </div>
+        </div>
+        <script>
+        (function() {
+            const selTipo = document.querySelector('select[name="tipo"]');
+            const wrap = document.getElementById('wrapAssemblea');
+            function t() { wrap.style.display = (selTipo.value === 'convocazione' || selTipo.value === 'verbale') ? '' : 'none'; }
+            selTipo.addEventListener('change', t);
+            t();
+        })();
+        </script>
         <button type="submit" class="btn btn-primary">Salva modifiche</button>
         </form>
         <?php else: ?>

@@ -160,7 +160,7 @@ class Preventivi
             COALESCE(SUM(CASE WHEN m.tipo='uscita' THEN m.importo ELSE 0 END),0) AS uscite_reali
             FROM movimenti m
             LEFT JOIN categorie_spesa cs ON cs.id=m.categoria_id
-            WHERE m.esercizio_id=:eid
+            WHERE m.esercizio_id=:eid AND m.deleted_at IS NULL
             GROUP BY cs.id, cs.nome
             ORDER BY cs.nome");
         $stmt->execute(['eid' => $esercizioId]);

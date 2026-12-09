@@ -7,33 +7,116 @@ require_once __DIR__ . '/../app/Helpers.php';
 require_login();
 require_admin();
 require_permission('documenti', 'lettura');
+global $pdo;
 
-// Carica documenti
 $condominioFilter = isset($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
-$documenti = get_documenti($condominioFilter);
+$showDeleted = !empty($_GET['deleted']);
+$editId = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
 $condomini = get_condomini();
+$visibilitaOptions = ['pubblico', 'condominio', 'unita', 'privato'];
 
 $msg = '';
-// Gestione upload
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['file']) && csrf_verify()) {
-    require_permission('documenti', 'scrittura');
-    $cid = (int)($_POST['condominio_id'] ?? 0);
-    $titolo = trim($_POST['titolo'] ?? '');
-    $categoria = trim($_POST['categoria'] ?? 'Generale');
-    $visibility = $_POST['visibility'] ?? 'condominio';
-    if ($cid > 0 && $titolo !== '') {
-        $result = upload_documento($_FILES['file'], $cid, $titolo, $categoria, null, $visibility, $_SESSION['user']['id']);
-        if ($result) {
-            audit_log('upload', 'documenti', (int)$result, $titolo);
-            $msg = 'Documento caricato con successo.';
-            $documenti = get_documenti($condominioFilter);
-        } else {
-            $msg = 'Errore nel caricamento del documento.';
+// Gestione azioni POST
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
+    $azione = $_POST['azione'] ?? '';
+
+    if ($azione === 'upload' && isset($_FILES['file'])) {
+        require_permission('documenti', 'scrittura');
+        $cid = (int)($_POST['condominio_id'] ?? 0);
+        $titolo = trim($_POST['titolo'] ?? '');
+        $categoria = trim($_POST['categoria'] ?? '');
+        $visibility = $_POST['visibility'] ?? 'condominio';
+        $unitaId = !empty($_POST['unita_id']) ? (int)$_POST['unita_id'] : null;
+        if (!in_array($categoria, categorie_documenti(), true)) {
+            $categoria = 'altro';
         }
-    } else {
-        $msg = 'Selezionare condominio e inserire il titolo.';
+        if (!in_array($visibility, $visibilitaOptions, true)) {
+            $visibility = 'condominio';
+        }
+        if ($cid > 0 && $titolo !== '') {
+            // Controllo quota storage dello studio (se disponibile)
+            if (!documento_storage_quota_ok($cid, (int)($_FILES['file']['size'] ?? 0))) {
+                $msg = 'Limite di storage dello studio raggiunto: impossibile caricare il documento.';
+            } else {
+                $result = upload_documento($_FILES['file'], $cid, $titolo, $categoria, $unitaId, $visibility, $_SESSION['user']['id']);
+                if ($result) {
+                    audit_log('upload', 'documenti', null, $titolo);
+                    $msg = 'Documento caricato con successo.';
+                } else {
+                    $msg = 'Errore nel caricamento del documento.';
+                }
+            }
+        } else {
+            $msg = 'Selezionare condominio e inserire il titolo.';
+        }
+    } elseif ($azione === 'update') {
+        require_permission('documenti', 'scrittura');
+        $id = (int)($_POST['id'] ?? 0);
+        $titolo = trim($_POST['titolo'] ?? '');
+        $categoria = trim($_POST['categoria'] ?? '');
+        $visibility = $_POST['visibility'] ?? 'condominio';
+        $unitaId = !empty($_POST['unita_id']) ? (int)$_POST['unita_id'] : null;
+        if (!in_array($categoria, categorie_documenti(), true)) {
+            $categoria = 'altro';
+        }
+        if (!in_array($visibility, $visibilitaOptions, true)) {
+            $visibility = 'condominio';
+        }
+        if ($id > 0 && $titolo !== '') {
+            if (update_documento($id, ['titolo' => $titolo, 'categoria' => $categoria, 'visibility' => $visibility, 'unita_id' => $unitaId])) {
+                audit_log('update', 'documenti', $id, $titolo);
+                $msg = 'Documento aggiornato.';
+                $editId = 0;
+            } else {
+                $msg = 'Errore aggiornamento documento.';
+            }
+        } else {
+            $msg = 'Titolo obbligatorio.';
+        }
+    } elseif ($azione === 'delete') {
+        require_permission('documenti', 'scrittura');
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0 && delete_documento($id)) {
+            audit_log('soft_delete', 'documenti', $id);
+            $msg = 'Documento eliminato.';
+        } else {
+            $msg = 'Errore eliminazione documento.';
+        }
+    } elseif ($azione === 'restore') {
+        require_permission('documenti', 'scrittura');
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0 && restore_documento($id)) {
+            audit_log('restore', 'documenti', $id);
+            $msg = 'Documento ripristinato.';
+        } else {
+            $msg = 'Errore ripristino documento.';
+        }
     }
 }
+
+// Carica documenti (inclusi gli eliminati se richiesto)
+$documenti = get_documenti($condominioFilter, $showDeleted);
+if ($showDeleted) {
+    $documenti = array_values(array_filter($documenti, fn($d) => $d['deleted_at'] !== null));
+}
+
+// Documento in modifica
+$editDoc = null;
+$editUnita = [];
+if ($editId) {
+    $editDoc = get_documento($editId);
+    if ($editDoc) {
+        $stmtEU = $pdo->prepare("SELECT id, scala, piano, interno FROM unita_immobiliari WHERE condominio_id = :cid AND deleted_at IS NULL ORDER BY scala, piano, interno");
+        $stmtEU->execute(['cid' => (int)$editDoc['condominio_id']]);
+        $editUnita = $stmtEU->fetchAll(PDO::FETCH_ASSOC);
+    }
+}
+
+// Unita per il form di upload (visibilita = unita)
+$stmtU = $pdo->query("SELECT ui.id, ui.condominio_id, ui.scala, ui.piano, ui.interno, c.nome AS condominio_nome
+                        FROM unita_immobiliari ui JOIN condomini c ON c.id = ui.condominio_id
+                        WHERE ui.deleted_at IS NULL ORDER BY c.nome, ui.scala, ui.piano, ui.interno");
+$allUnita = $stmtU->fetchAll(PDO::FETCH_ASSOC);
 
 include __DIR__ . '/../includes/header.php';
 ?>
@@ -41,6 +124,57 @@ include __DIR__ . '/../includes/header.php';
 <?php if ($msg): ?>
     <div class="alert alert-info"><?php echo htmlspecialchars($msg); ?></div>
 <?php endif; ?>
+
+<?php if ($editDoc): ?>
+<div class="card mb-4">
+<div class="card-header"><strong>Modifica documento #<?php echo (int)$editDoc['id']; ?> — <?php echo h($editDoc['condominio_nome']); ?></strong></div>
+<div class="card-body">
+<form method="post">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="azione" value="update">
+    <input type="hidden" name="id" value="<?php echo (int)$editDoc['id']; ?>">
+    <div class="row g-2">
+        <div class="col-md-4">
+            <label class="form-label">Titolo</label>
+            <input type="text" class="form-control" name="titolo" required value="<?php echo h($editDoc['titolo']); ?>">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Categoria</label>
+            <select name="categoria" class="form-select">
+                <?php foreach (categorie_documenti() as $cat): ?>
+                    <option value="<?php echo h($cat); ?>" <?php echo $editDoc['categoria'] === $cat ? 'selected' : ''; ?>><?php echo h(ucfirst($cat)); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Visibilità</label>
+            <select name="visibility" class="form-select">
+                <?php foreach ($visibilitaOptions as $v): ?>
+                    <option value="<?php echo h($v); ?>" <?php echo $editDoc['visibility'] === $v ? 'selected' : ''; ?>><?php echo h(ucfirst($v)); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Unità</label>
+            <select name="unita_id" class="form-select">
+                <option value="">—</option>
+                <?php foreach ($editUnita as $u): ?>
+                    <option value="<?php echo (int)$u['id']; ?>" <?php echo (int)$editDoc['unita_id'] === (int)$u['id'] ? 'selected' : ''; ?>>
+                        <?php echo h(trim($u['scala'] . ' / ' . $u['piano'] . ' / int. ' . $u['interno'])); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+    </div>
+    <div class="mt-3">
+        <button type="submit" class="btn btn-primary">Salva modifiche</button>
+        <a href="documenti.php" class="btn btn-secondary">Annulla</a>
+    </div>
+</form>
+</div>
+</div>
+<?php endif; ?>
+
 <h4>Elenco documenti</h4>
 <form method="get" class="mb-3">
     <div class="row g-2 align-items-end">
@@ -53,7 +187,15 @@ include __DIR__ . '/../includes/header.php';
                 <?php endforeach; ?>
             </select>
         </div>
+        <div class="col-auto">
+            <?php if ($showDeleted): ?>
+                <a href="documenti.php<?php echo $condominioFilter ? '?condominio_id=' . (int)$condominioFilter : ''; ?>" class="btn btn-outline-secondary">Mostra attivi</a>
+            <?php else: ?>
+                <a href="?deleted=1<?php echo $condominioFilter ? '&condominio_id=' . (int)$condominioFilter : ''; ?>" class="btn btn-outline-secondary">Mostra eliminati</a>
+            <?php endif; ?>
+        </div>
     </div>
+    <?php if ($showDeleted): ?><input type="hidden" name="deleted" value="1"><?php endif; ?>
 </form>
 <table class="table table-bordered table-striped">
     <thead>
@@ -64,6 +206,7 @@ include __DIR__ . '/../includes/header.php';
             <th>Categoria</th>
             <th>Visibilità</th>
             <th>Caricato il</th>
+            <?php if ($showDeleted): ?><th>Eliminato il</th><?php endif; ?>
             <th>Azione</th>
         </tr>
     </thead>
@@ -76,15 +219,38 @@ include __DIR__ . '/../includes/header.php';
             <td><?php echo htmlspecialchars($doc['categoria']); ?></td>
             <td><?php echo htmlspecialchars($doc['visibility']); ?></td>
             <td><?php echo htmlspecialchars($doc['created_at']); ?></td>
-            <td><a href="<?php echo url('/documenti_download.php?id=' . (int)$doc['id']); ?>" class="btn btn-sm btn-primary">Scarica</a></td>
+            <?php if ($showDeleted): ?><td><?php echo htmlspecialchars($doc['deleted_at'] ?? ''); ?></td><?php endif; ?>
+            <td>
+                <?php if ($showDeleted): ?>
+                    <form method="post" class="d-inline">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="azione" value="restore">
+                        <input type="hidden" name="id" value="<?php echo (int)$doc['id']; ?>">
+                        <button type="submit" class="btn btn-sm btn-success">Ripristina</button>
+                    </form>
+                <?php else: ?>
+                    <a href="<?php echo url('/documenti_download.php?id=' . (int)$doc['id']); ?>" class="btn btn-sm btn-primary">Scarica</a>
+                    <a href="?edit=<?php echo (int)$doc['id']; ?><?php echo $condominioFilter ? '&condominio_id=' . (int)$condominioFilter : ''; ?>" class="btn btn-sm btn-secondary">Modifica</a>
+                    <form method="post" class="d-inline" onsubmit="return confirm('Eliminare questo documento?');">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="azione" value="delete">
+                        <input type="hidden" name="id" value="<?php echo (int)$doc['id']; ?>">
+                        <button type="submit" class="btn btn-sm btn-danger">Elimina</button>
+                    </form>
+                <?php endif; ?>
+            </td>
         </tr>
         <?php endforeach; ?>
+        <?php if (empty($documenti)): ?>
+        <tr><td colspan="<?php echo $showDeleted ? 8 : 7; ?>" class="text-center text-muted">Nessun documento.</td></tr>
+        <?php endif; ?>
     </tbody>
 </table>
 
 <h4>Carica nuovo documento</h4>
 <form method="post" enctype="multipart/form-data">
     <?php echo csrf_field(); ?>
+    <input type="hidden" name="azione" value="upload">
     <div class="mb-2">
         <label class="form-label">Condominio</label>
         <select name="condominio_id" class="form-select" required>
@@ -100,13 +266,30 @@ include __DIR__ . '/../includes/header.php';
     </div>
     <div class="mb-2">
         <label class="form-label">Categoria</label>
-        <input type="text" class="form-control" name="categoria" value="Generale">
+        <select name="categoria" class="form-select">
+            <?php foreach (categorie_documenti() as $cat): ?>
+                <option value="<?php echo h($cat); ?>"><?php echo h(ucfirst($cat)); ?></option>
+            <?php endforeach; ?>
+        </select>
     </div>
     <div class="mb-2">
         <label class="form-label">Visibilità</label>
         <select name="visibility" class="form-select">
-            <option value="condominio">Tutto il condominio</option>
+            <option value="pubblico">Pubblico</option>
+            <option value="condominio" selected>Tutto il condominio</option>
             <option value="unita">Solo unità</option>
+            <option value="privato">Privato (solo admin)</option>
+        </select>
+    </div>
+    <div class="mb-2">
+        <label class="form-label">Unità (solo se visibilità = Solo unità)</label>
+        <select name="unita_id" class="form-select">
+            <option value="">—</option>
+            <?php foreach ($allUnita as $u): ?>
+                <option value="<?php echo (int)$u['id']; ?>">
+                    <?php echo h($u['condominio_nome'] . ' — ' . trim($u['scala'] . ' / ' . $u['piano'] . ' / int. ' . $u['interno'])); ?>
+                </option>
+            <?php endforeach; ?>
         </select>
     </div>
     <div class="mb-2">

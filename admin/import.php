@@ -92,6 +92,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     }
 }
 
+/**
+ * Verifica esistenza e accessibilita tenant di un condominio referenziato nel CSV.
+ */
+function checkCondominioAccess(PDO $pdo, $condominioId, int $line): ?string {
+    $cid = (int)$condominioId;
+    if (!$pdo->query("SELECT id FROM condomini WHERE id=" . $cid)->fetchColumn()) {
+        return "Riga $line: condominio_id $cid non esiste";
+    }
+    if (!can_access_condominio($cid)) {
+        return "Riga $line: condominio_id $cid non accessibile per il tuo studio";
+    }
+    return null;
+}
+
+/**
+ * Verifica esistenza e accessibilita tenant di un'unita immobiliare.
+ * Restituisce il condominio_id dell'unita o null in caso di errore (e valorizza $err).
+ */
+function checkUnitaAccess(PDO $pdo, $unitaId, int $line, ?string &$err): ?int {
+    $err = null;
+    $uid = (int)$unitaId;
+    $stmt = $pdo->prepare("SELECT condominio_id FROM unita_immobiliari WHERE id=:id");
+    $stmt->execute(['id' => $uid]);
+    $cid = $stmt->fetchColumn();
+    if (!$cid) { $err = "Riga $line: unita_id $uid non esiste"; return null; }
+    if (!can_access_condominio((int)$cid)) { $err = "Riga $line: unita_id $uid appartiene a un condominio non accessibile"; return null; }
+    return (int)$cid;
+}
+
+/**
+ * Risolve l'esercizio da usare per l'import: se $esercizioId e vuoto usa
+ * l'esercizio aperto piu recente del condominio; se non esiste lo crea
+ * ('Esercizio corrente', stato bozza). Restituisce l'id da usare.
+ */
+function resolveEsercizioId(PDO $pdo, int $condominioId, $esercizioId): ?int {
+    if (!empty($esercizioId)) return (int)$esercizioId;
+    $stmt = $pdo->prepare("SELECT id FROM esercizi WHERE condominio_id=:cid AND stato='aperto' ORDER BY data_inizio DESC LIMIT 1");
+    $stmt->execute(['cid' => $condominioId]);
+    $eid = $stmt->fetchColumn();
+    if ($eid) return (int)$eid;
+    // Nessun esercizio aperto: crea 'Esercizio corrente' in bozza (anno corrente)
+    $year = (int)date('Y');
+    $stmt = $pdo->prepare("INSERT INTO esercizi (condominio_id, nome, data_inizio, data_fine, stato) VALUES (:cid, 'Esercizio corrente', :di, :df, 'bozza')");
+    $stmt->execute(['cid' => $condominioId, 'di' => $year . '-01-01', 'df' => $year . '-12-31']);
+    return (int)$pdo->lastInsertId();
+}
+
 function validateRow(string $type, array $data, int $line, PDO $pdo): array {
     $errs = [];
     switch ($type) {
@@ -100,7 +147,7 @@ function validateRow(string $type, array $data, int $line, PDO $pdo): array {
             break;
         case 'unita':
             if (empty($data['condominio_id'])) $errs[] = "Riga $line: condominio_id obbligatorio";
-            elseif (!$pdo->query("SELECT id FROM condomini WHERE id=".(int)$data['condominio_id'])->fetchColumn()) $errs[] = "Riga $line: condominio_id {$data['condominio_id']} non esiste";
+            elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) $errs[] = $e;
             break;
         case 'persone':
             if (empty($data['nome']) && empty($data['ragione_sociale'])) $errs[] = "Riga $line: nome o ragione_sociale obbligatorio";
@@ -108,17 +155,54 @@ function validateRow(string $type, array $data, int $line, PDO $pdo): array {
             if (!in_array($data['tipo'], ['persona','azienda','fornitore'])) $errs[] = "Riga $line: tipo deve essere persona/azienda/fornitore";
             break;
         case 'associazioni':
-            if (empty($data['unita_id'])) $errs[] = "Riga $line: unita_id obbligatorio";
-            if (empty($data['persona_id'])) $errs[] = "Riga $line: persona_id obbligatorio";
+            if (empty($data['unita_id'])) {
+                $errs[] = "Riga $line: unita_id obbligatorio";
+            } else {
+                checkUnitaAccess($pdo, $data['unita_id'], $line, $e);
+                if ($e) $errs[] = $e;
+            }
+            if (empty($data['persona_id'])) {
+                $errs[] = "Riga $line: persona_id obbligatorio";
+            } elseif (!$pdo->query("SELECT id FROM persone WHERE id=" . (int)$data['persona_id'])->fetchColumn()) {
+                $errs[] = "Riga $line: persona_id {$data['persona_id']} non esiste";
+            }
             break;
         case 'rate':
-            if (empty($data['condominio_id'])) $errs[] = "Riga $line: condominio_id obbligatorio";
-            if (empty($data['unita_id'])) $errs[] = "Riga $line: unita_id obbligatorio";
+            if (empty($data['condominio_id'])) {
+                $errs[] = "Riga $line: condominio_id obbligatorio";
+            } elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) {
+                $errs[] = $e;
+            }
+            if (empty($data['unita_id'])) {
+                $errs[] = "Riga $line: unita_id obbligatorio";
+            } else {
+                $uCid = checkUnitaAccess($pdo, $data['unita_id'], $line, $e);
+                if ($e) $errs[] = $e;
+                elseif (!empty($data['condominio_id']) && $uCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: unita_id {$data['unita_id']} non appartiene al condominio {$data['condominio_id']}";
+            }
+            if (!empty($data['esercizio_id']) && !empty($data['condominio_id'])) {
+                $stmt = $pdo->prepare("SELECT condominio_id FROM esercizi WHERE id=:id");
+                $stmt->execute(['id' => (int)$data['esercizio_id']]);
+                $eCid = $stmt->fetchColumn();
+                if (!$eCid) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non esiste";
+                elseif ((int)$eCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non appartiene al condominio {$data['condominio_id']}";
+            }
             if (empty($data['importo'])) $errs[] = "Riga $line: importo obbligatorio";
             if (empty($data['scadenza'])) $errs[] = "Riga $line: scadenza obbligatoria";
             break;
         case 'movimenti':
-            if (empty($data['condominio_id'])) $errs[] = "Riga $line: condominio_id obbligatorio";
+            if (empty($data['condominio_id'])) {
+                $errs[] = "Riga $line: condominio_id obbligatorio";
+            } elseif ($e = checkCondominioAccess($pdo, $data['condominio_id'], $line)) {
+                $errs[] = $e;
+            }
+            if (!empty($data['esercizio_id']) && !empty($data['condominio_id'])) {
+                $stmt = $pdo->prepare("SELECT condominio_id FROM esercizi WHERE id=:id");
+                $stmt->execute(['id' => (int)$data['esercizio_id']]);
+                $eCid = $stmt->fetchColumn();
+                if (!$eCid) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non esiste";
+                elseif ((int)$eCid !== (int)$data['condominio_id']) $errs[] = "Riga $line: esercizio_id {$data['esercizio_id']} non appartiene al condominio {$data['condominio_id']}";
+            }
             if (empty($data['importo'])) $errs[] = "Riga $line: importo obbligatorio";
             if (empty($data['data_movimento'])) $errs[] = "Riga $line: data_movimento obbligatoria";
             if (!empty($data['tipo']) && !in_array($data['tipo'], ['entrata','uscita'])) $errs[] = "Riga $line: tipo deve essere entrata/uscita";
@@ -130,8 +214,9 @@ function validateRow(string $type, array $data, int $line, PDO $pdo): array {
 function insertRow(string $type, array $data, PDO $pdo): void {
     switch ($type) {
         case 'condomini':
-            $stmt = $pdo->prepare("INSERT INTO condomini (nome, codice_fiscale, indirizzo, comune, provincia, cap, iban, banca, email, pec, note) VALUES (:nome, :cf, :ind, :com, :prov, :cap, :iban, :banca, :email, :pec, :note)");
-            $stmt->execute(['nome'=>$data['nome'], 'cf'=>$data['codice_fiscale']??null, 'ind'=>$data['indirizzo']??null, 'com'=>$data['comune']??null, 'prov'=>$data['provincia']??null, 'cap'=>$data['cap']??null, 'iban'=>$data['iban']??null, 'banca'=>$data['banca']??null, 'email'=>$data['email']??null, 'pec'=>$data['pec']??null, 'note'=>$data['note']??null]);
+            // tenant: lo studio corrente diventa proprietario dei condomini importati
+            $stmt = $pdo->prepare("INSERT INTO condomini (studio_id, nome, codice_fiscale, indirizzo, comune, provincia, cap, iban, banca, email, pec, note) VALUES (:sid, :nome, :cf, :ind, :com, :prov, :cap, :iban, :banca, :email, :pec, :note)");
+            $stmt->execute(['sid'=>current_studio_id(), 'nome'=>$data['nome'], 'cf'=>$data['codice_fiscale']??null, 'ind'=>$data['indirizzo']??null, 'com'=>$data['comune']??null, 'prov'=>$data['provincia']??null, 'cap'=>$data['cap']??null, 'iban'=>$data['iban']??null, 'banca'=>$data['banca']??null, 'email'=>$data['email']??null, 'pec'=>$data['pec']??null, 'note'=>$data['note']??null]);
             break;
         case 'unita':
             $stmt = $pdo->prepare("INSERT INTO unita_immobiliari (condominio_id, scala, piano, interno, subalterno, descrizione, mq, millesimi_proprieta, millesimi_scale, millesimi_ascensore, millesimi_riscaldamento) VALUES (:cid, :sc, :pi, :int, :sub, :desc, :mq, :mp, :ms, :ma, :mr)");
@@ -147,12 +232,16 @@ function insertRow(string $type, array $data, PDO $pdo): void {
             $stmt->execute(['uid'=>(int)$data['unita_id'], 'pid'=>(int)$data['persona_id'], 'ruolo'=>$data['ruolo']?:'proprietario', 'perc'=>$data['percentuale']?:100, 'di'=>$data['data_inizio']?:null, 'df'=>$data['data_fine']?:null]);
             break;
         case 'rate':
+            // esercizio_id e NOT NULL nello schema: se manca nel CSV lo si
+            // risolve dall'esercizio aperto del condominio (o lo si crea).
+            $eid = resolveEsercizioId($pdo, (int)$data['condominio_id'], $data['esercizio_id'] ?? '');
             $stmt = $pdo->prepare("INSERT INTO rate (condominio_id, esercizio_id, unita_id, descrizione, importo, scadenza, stato) VALUES (:cid, :eid, :uid, :desc, :imp, :scad, :stato)");
-            $stmt->execute(['cid'=>(int)$data['condominio_id'], 'eid'=>$data['esercizio_id']?:null, 'uid'=>(int)$data['unita_id'], 'desc'=>$data['descrizione']??'', 'imp'=>(float)$data['importo'], 'scad'=>$data['scadenza'], 'stato'=>$data['stato']?:'da_pagare']);
+            $stmt->execute(['cid'=>(int)$data['condominio_id'], 'eid'=>$eid, 'uid'=>(int)$data['unita_id'], 'desc'=>$data['descrizione']??'', 'imp'=>(float)$data['importo'], 'scad'=>$data['scadenza'], 'stato'=>$data['stato']?:'da_pagare']);
             break;
         case 'movimenti':
+            $eid = resolveEsercizioId($pdo, (int)$data['condominio_id'], $data['esercizio_id'] ?? '');
             $stmt = $pdo->prepare("INSERT INTO movimenti (condominio_id, esercizio_id, tipo, descrizione, importo, data_movimento, metodo_pagamento, riferimento, categoria_id) VALUES (:cid, :eid, :tipo, :desc, :imp, :data, :met, :rif, :cat)");
-            $stmt->execute(['cid'=>(int)$data['condominio_id'], 'eid'=>$data['esercizio_id']?:null, 'tipo'=>$data['tipo']?:'uscita', 'desc'=>$data['descrizione']??'', 'imp'=>(float)$data['importo'], 'data'=>$data['data_movimento'], 'met'=>$data['metodo_pagamento']??null, 'rif'=>$data['riferimento']??null, 'cat'=>$data['categoria_id']?:null]);
+            $stmt->execute(['cid'=>(int)$data['condominio_id'], 'eid'=>$eid, 'tipo'=>$data['tipo']?:'uscita', 'desc'=>$data['descrizione']??'', 'imp'=>(float)$data['importo'], 'data'=>$data['data_movimento'], 'met'=>$data['metodo_pagamento']??null, 'rif'=>$data['riferimento']??null, 'cat'=>$data['categoria_id']?:null]);
             break;
     }
 }
@@ -160,6 +249,7 @@ function insertRow(string $type, array $data, PDO $pdo): void {
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Import dati da CSV</h2>
+<?php render_studio_switcher(); ?>
 <p class="text-muted">Importa dati nel gestionale da file CSV. Scarica prima il template per il formato corretto.</p>
 
 <?php if ($msg): ?>

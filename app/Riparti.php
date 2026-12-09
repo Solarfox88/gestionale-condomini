@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/Esercizi.php';
 
 class Riparti
 {
@@ -271,6 +272,9 @@ class Riparti
         $riparto = self::find($ripartoId);
         if (!$riparto || !in_array($riparto['stato'], ['calcolato', 'approvato'])) return false;
 
+        // Blocco: non si possono emettere rate su un esercizio chiuso.
+        if (Esercizi::isChiuso((int)$riparto['esercizio_id'])) return false;
+
         $dettaglio = self::getDettaglio($ripartoId);
         if (empty($dettaglio)) return false;
 
@@ -356,7 +360,7 @@ class Riparti
     public static function rateGenerate(int $ripartoId): array
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT r.*, ui.scala, ui.piano, ui.interno FROM rate r JOIN unita_immobiliari ui ON ui.id = r.unita_id WHERE r.riparto_id = :rid ORDER BY ui.scala, ui.piano, ui.interno, r.scadenza');
+        $stmt = $pdo->prepare('SELECT r.*, ui.scala, ui.piano, ui.interno FROM rate r JOIN unita_immobiliari ui ON ui.id = r.unita_id WHERE r.riparto_id = :rid AND r.deleted_at IS NULL ORDER BY ui.scala, ui.piano, ui.interno, r.scadenza');
         $stmt->execute(['rid' => $ripartoId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

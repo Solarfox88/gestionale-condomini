@@ -24,10 +24,12 @@ class Comunicazioni
     {
         global $pdo;
         $stmt = $pdo->prepare('SELECT c.*, co.nome AS condominio_nome, co.email AS condominio_email,
-                               co.iban AS condominio_iban, u.name AS creato_da_nome
+                               co.iban AS condominio_iban, u.name AS creato_da_nome,
+                               a.titolo AS assemblea_titolo
                                FROM comunicazioni c
                                JOIN condomini co ON co.id = c.condominio_id
                                LEFT JOIN users u ON u.id = c.created_by
+                               LEFT JOIN assemblee a ON a.id = c.assemblea_id
                                WHERE c.id = :id');
         $stmt->execute(['id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -37,8 +39,8 @@ class Comunicazioni
     public static function create(array $data): int
     {
         global $pdo;
-        $stmt = $pdo->prepare('INSERT INTO comunicazioni (condominio_id, oggetto, corpo, tipo, destinatari_tipo, destinatari_filtro, stato, template_id, created_by)
-                               VALUES (:cid, :oggetto, :corpo, :tipo, :dest_tipo, :dest_filtro, :stato, :tid, :uid)');
+        $stmt = $pdo->prepare('INSERT INTO comunicazioni (condominio_id, oggetto, corpo, tipo, destinatari_tipo, destinatari_filtro, stato, template_id, assemblea_id, created_by)
+                               VALUES (:cid, :oggetto, :corpo, :tipo, :dest_tipo, :dest_filtro, :stato, :tid, :aid, :uid)');
         $stmt->execute([
             'cid' => (int)$data['condominio_id'],
             'oggetto' => trim($data['oggetto']),
@@ -48,6 +50,7 @@ class Comunicazioni
             'dest_filtro' => !empty($data['destinatari_filtro']) ? trim($data['destinatari_filtro']) : null,
             'stato' => 'bozza',
             'tid' => !empty($data['template_id']) ? (int)$data['template_id'] : null,
+            'aid' => self::validaAssembleaId($data, (int)$data['condominio_id']),
             'uid' => !empty($data['created_by']) ? (int)$data['created_by'] : null,
         ]);
         return (int)$pdo->lastInsertId();
@@ -56,8 +59,14 @@ class Comunicazioni
     public static function update(int $id, array $data): bool
     {
         global $pdo;
+        $condominioId = (int)($data['condominio_id'] ?? 0);
+        if (!$condominioId) {
+            $st = $pdo->prepare('SELECT condominio_id FROM comunicazioni WHERE id=:id');
+            $st->execute(['id' => $id]);
+            $condominioId = (int)$st->fetchColumn();
+        }
         $stmt = $pdo->prepare('UPDATE comunicazioni SET oggetto=:oggetto, corpo=:corpo, tipo=:tipo,
-                               destinatari_tipo=:dest_tipo, destinatari_filtro=:dest_filtro, updated_at=NOW()
+                               destinatari_tipo=:dest_tipo, destinatari_filtro=:dest_filtro, assemblea_id=:aid, updated_at=NOW()
                                WHERE id=:id AND stato="bozza"');
         return $stmt->execute([
             'id' => $id,
@@ -66,7 +75,25 @@ class Comunicazioni
             'tipo' => $data['tipo'] ?? 'comunicazione',
             'dest_tipo' => $data['destinatari_tipo'] ?? 'tutti',
             'dest_filtro' => !empty($data['destinatari_filtro']) ? trim($data['destinatari_filtro']) : null,
+            'aid' => self::validaAssembleaId($data, $condominioId),
         ]);
+    }
+
+    /**
+     * Verifica che l'assemblea_id indicato esista e appartenga al condominio
+     * della comunicazione; in caso contrario restituisce null.
+     */
+    private static function validaAssembleaId(array $data, int $condominioId): ?int
+    {
+        global $pdo;
+        if (empty($data['assemblea_id'])) return null;
+        $aid = (int)$data['assemblea_id'];
+        $stmt = $pdo->prepare('SELECT condominio_id FROM assemblee WHERE id=:id');
+        $stmt->execute(['id' => $aid]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return null;
+        if ($condominioId && (int)$row['condominio_id'] !== $condominioId) return null;
+        return $aid;
     }
 
     public static function delete(int $id): bool
@@ -118,6 +145,18 @@ class Comunicazioni
         } elseif ($com['destinatari_tipo'] === 'persona' && $com['destinatari_filtro']) {
             $sql .= ' AND p.id = :pid';
             $params['pid'] = (int)$com['destinatari_filtro'];
+        } elseif ($com['destinatari_tipo'] === 'morosi') {
+            $sql .= ' AND EXISTS (
+                        SELECT 1 FROM unita_persone up2
+                        JOIN rate r ON r.unita_id = up2.unita_id
+                        WHERE up2.persona_id = p.id AND r.condominio_id = :cid_m
+                          AND r.deleted_at IS NULL
+                          AND r.stato IN ("da_pagare","parziale","scaduta")
+                          AND r.scadenza < CURDATE()
+                          AND (up2.data_fine IS NULL OR up2.data_fine >= CURDATE())
+                          AND (r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL),0)) > 0
+                      )';
+            $params['cid_m'] = $com['condominio_id'];
         }
 
         $stmt = $pdo->prepare($sql);
@@ -149,6 +188,14 @@ class Comunicazioni
         $destinatari = self::getDestinatari($comId);
         if (empty($destinatari)) return ['ok' => 0, 'errori' => 0, 'msg' => 'Nessun destinatario'];
 
+        // Assemblea collegata (opzionale) per le variabili convocazione/verbale
+        $assemblea = null;
+        if (!empty($com['assemblea_id'])) {
+            $st = $pdo->prepare('SELECT * FROM assemblee WHERE id=:id AND condominio_id=:cid');
+            $st->execute(['id' => (int)$com['assemblea_id'], 'cid' => (int)$com['condominio_id']]);
+            $assemblea = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
         $ok = 0; $errori = 0;
         foreach ($destinatari as $d) {
             if (empty($d['email'])) {
@@ -158,16 +205,19 @@ class Comunicazioni
                 continue;
             }
 
-            $corpo = str_replace('{nome_destinatario}', $d['nome'] ?? '', $com['corpo']);
-            $result = EmailService::send($d['email'], $com['oggetto'], $corpo);
+            $map = self::mappaVariabili($com, $d, $assemblea);
+            $oggetto = strtr($com['oggetto'], $map);
+            $map['{oggetto}'] = $oggetto;
+            $corpo = strtr($com['corpo'], $map);
+            $result = EmailService::send($d['email'], $oggetto, $corpo);
 
             if ($result === true) {
                 $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="inviato", inviato_at=NOW() WHERE id=:id')->execute(['id' => $d['id']]);
-                EmailService::log($comId, $d['email'], $com['oggetto'], 'inviato');
+                EmailService::log($comId, $d['email'], $oggetto, 'inviato');
                 $ok++;
             } else {
                 $pdo->prepare('UPDATE comunicazioni_destinatari SET stato="errore", errore=:err WHERE id=:id')->execute(['id' => $d['id'], 'err' => $result]);
-                EmailService::log($comId, $d['email'], $com['oggetto'], 'errore', $result);
+                EmailService::log($comId, $d['email'], $oggetto, 'errore', $result);
                 $errori++;
             }
         }
@@ -175,6 +225,86 @@ class Comunicazioni
         $pdo->prepare('UPDATE comunicazioni SET stato="inviata", inviata_at=NOW(), updated_at=NOW() WHERE id=:id')->execute(['id' => $comId]);
 
         return ['ok' => $ok, 'errori' => $errori, 'msg' => "$ok inviati, $errori errori"];
+    }
+
+    /**
+     * Rate scoperte (stato da_pagare/parziale/scaduta con residuo > 0) delle
+     * unita' dove la persona e' associata nel condominio indicato.
+     */
+    private static function rateScopertePersona(int $personaId, int $condominioId): array
+    {
+        global $pdo;
+        $stmt = $pdo->prepare(
+            'SELECT DISTINCT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
+                    ui.scala, ui.piano, ui.interno,
+                    COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL),0) AS pagato
+             FROM unita_persone up
+             JOIN unita_immobiliari ui ON ui.id = up.unita_id
+             JOIN rate r ON r.unita_id = ui.id
+             WHERE up.persona_id = :pid AND r.condominio_id = :cid
+               AND r.deleted_at IS NULL
+               AND r.stato IN ("da_pagare","parziale","scaduta")
+               AND (up.data_fine IS NULL OR up.data_fine >= CURDATE())
+             ORDER BY r.scadenza ASC'
+        );
+        $stmt->execute(['pid' => $personaId, 'cid' => $condominioId]);
+        $rate = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $residuo = (float)$r['importo'] - (float)$r['pagato'];
+            if ($residuo <= 0) continue;
+            $r['residuo'] = $residuo;
+            $rate[] = $r;
+        }
+        return $rate;
+    }
+
+    /**
+     * Costruisce la mappa placeholder => valore per un destinatario.
+     * Le variabili senza dato vengono sostituite con '-' o stringa vuota,
+     * mai lasciate letterali nel messaggio inviato.
+     */
+    private static function mappaVariabili(array $com, array $dest, ?array $assemblea): array
+    {
+        $personaId = !empty($dest['persona_id']) ? (int)$dest['persona_id'] : 0;
+        $rate = $personaId ? self::rateScopertePersona($personaId, (int)$com['condominio_id']) : [];
+
+        $totale = 0.0;
+        $righe = [];
+        foreach ($rate as $r) {
+            $totale += (float)$r['residuo'];
+            $unita = trim(($r['scala'] ?? '') . ' ' . ($r['piano'] ?? '') . ' ' . ($r['interno'] ?? ''));
+            $righe[] = '- ' . $r['descrizione']
+                . ($unita !== '' ? ' (' . $unita . ')' : '')
+                . ', scadenza ' . date('d/m/Y', strtotime($r['scadenza']))
+                . ': EUR ' . self::euro((float)$r['residuo']);
+        }
+
+        $nomeCondominio = $com['condominio_nome'] ?? '';
+        $dataPrima = ($assemblea && !empty($assemblea['data_prima_convocazione']))
+            ? date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])) : '-';
+        $dataSeconda = ($assemblea && !empty($assemblea['data_seconda_convocazione'])
+            && strtotime($assemblea['data_seconda_convocazione']))
+            ? date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])) : '-';
+
+        return [
+            '{nome_destinatario}' => $dest['nome'] ?? '',
+            '{totale_dovuto}' => 'EUR ' . self::euro($totale),
+            '{dettaglio_rate}' => $righe ? implode("\n", $righe) : '-',
+            '{iban_condominio}' => !empty($com['condominio_iban']) ? $com['condominio_iban'] : '-',
+            '{nome_condominio}' => $nomeCondominio,
+            '{causale}' => trim('Rate condominiali ' . $nomeCondominio),
+            '{data_prima}' => $dataPrima,
+            '{data_seconda}' => $dataSeconda,
+            '{luogo}' => ($assemblea && !empty($assemblea['luogo'])) ? $assemblea['luogo'] : '-',
+            '{ordine_giorno}' => ($assemblea && !empty($assemblea['ordine_giorno'])) ? $assemblea['ordine_giorno'] : '-',
+            '{data_assemblea}' => ($dataSeconda !== '-') ? $dataSeconda : $dataPrima,
+            '{corpo_messaggio}' => '',
+        ];
+    }
+
+    private static function euro(float $v): string
+    {
+        return function_exists('format_euro') ? format_euro($v) : number_format($v, 2, ',', '.');
     }
 
     public static function perCondomino(int $personaId): array

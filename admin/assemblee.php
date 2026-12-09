@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
 }
 
 $condFilter = !empty($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
+if ($condFilter) { require_condominio_access($condFilter); }
 $assemblee = Assemblee::all($condFilter);
 $condomini = get_condomini();
 include __DIR__ . '/../includes/header.php';

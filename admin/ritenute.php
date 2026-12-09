@@ -23,6 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = 'Errore nella registrazione della ritenuta.';
         }
     } elseif ($action === 'delete' && !empty($_POST['id'])) {
+        $rit = RitenuteFiscali::find((int)$_POST['id']);
+        if ($rit) {
+            require_condominio_access((int)$rit['condominio_id']);
+        }
         RitenuteFiscali::delete((int)$_POST['id']);
         audit_log('delete', 'ritenute', (int)$_POST['id'], 'Ritenuta eliminata');
         $msg = 'Ritenuta eliminata.';
@@ -47,6 +51,17 @@ $ritenute = RitenuteFiscali::all($filters);
 $condomini = get_condomini();
 $esercizi = Esercizi::all();
 $fornitori = FornitoriFiscale::fornitori();
+$movimentiUscita = RitenuteFiscali::movimentiUscita();
+
+// Dati fiscali per fornitore (prefill aliquota/codice tributo/causale nel form)
+$fiscalePerFornitore = [];
+foreach ($fornitori as $f) {
+    $fiscalePerFornitore[(int)$f['id']] = [
+        'aliquota' => $f['aliquota_ritenuta'] ?? null,
+        'codice_tributo' => $f['codice_tributo'] ?? null,
+        'causale_pagamento' => $f['causale_pagamento'] ?? null,
+    ];
+}
 
 // CSV export
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
@@ -115,7 +130,7 @@ include __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Fornitore</label>
-                    <select name="fornitore_id" class="form-select" required>
+                    <select name="fornitore_id" id="rit_fornitore" class="form-select" required>
                         <option value="">Seleziona...</option>
                         <?php foreach ($fornitori as $f): ?><option value="<?php echo $f['id']; ?>"><?php echo h($f['ragione_sociale'] ?: $f['cognome'] . ' ' . $f['nome']); ?></option><?php endforeach; ?>
                     </select>
@@ -129,18 +144,63 @@ include __DIR__ . '/../includes/header.php';
                 <div class="col-md-2"><label class="form-label">Data fattura</label><input type="date" name="data_fattura" class="form-control" required></div>
                 <div class="col-md-2"><label class="form-label">Importo lordo</label><input type="number" step="0.01" name="importo_lordo" class="form-control" required></div>
                 <div class="col-md-2"><label class="form-label">Imponibile ritenuta</label><input type="number" step="0.01" name="imponibile_ritenuta" class="form-control" required></div>
-                <div class="col-md-2"><label class="form-label">Aliquota %</label><input type="number" step="0.01" name="aliquota" class="form-control" value="20"></div>
-                <div class="col-md-2"><label class="form-label">Cod. tributo</label><input type="text" name="codice_tributo" class="form-control" value="1040"></div>
-                <div class="col-md-2"><label class="form-label">Causale</label><input type="text" name="causale_pagamento" class="form-control" value="A"></div>
+                <div class="col-md-2"><label class="form-label">Aliquota %</label><input type="number" step="0.01" name="aliquota" id="rit_aliquota" class="form-control" value="20"></div>
+                <div class="col-md-2"><label class="form-label">Cod. tributo</label><input type="text" name="codice_tributo" id="rit_codice" class="form-control" value="1040"></div>
+                <div class="col-md-2"><label class="form-label">Causale</label><input type="text" name="causale_pagamento" id="rit_causale" class="form-control" value="A"></div>
             </div>
             <div class="row g-2 mt-1">
                 <div class="col-md-3"><label class="form-label">Data pagamento fattura</label><input type="date" name="data_pagamento_fattura" class="form-control"></div>
-                <div class="col-md-6"><label class="form-label">Note</label><input type="text" name="note" class="form-control"></div>
-                <div class="col-md-3 d-flex align-items-end"><button type="submit" class="btn btn-primary w-100">Registra</button></div>
+                <div class="col-md-4">
+                    <label class="form-label">Movimento uscita (opzionale)</label>
+                    <select name="movimento_id" id="rit_movimento" class="form-select">
+                        <option value="">Nessun collegamento</option>
+                    </select>
+                </div>
+                <div class="col-md-3"><label class="form-label">Note</label><input type="text" name="note" class="form-control"></div>
+                <div class="col-md-2 d-flex align-items-end"><button type="submit" class="btn btn-primary w-100">Registra</button></div>
             </div>
         </form>
     </div>
 </div>
+<script>
+(function () {
+    var fiscali = <?php echo json_encode($fiscalePerFornitore, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var movimenti = <?php echo json_encode($movimentiUscita, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var selForn = document.getElementById('rit_fornitore');
+    var selCond = document.querySelector('#formNuova select[name="condominio_id"]');
+    var selEse = document.querySelector('#formNuova select[name="esercizio_id"]');
+    var selMov = document.getElementById('rit_movimento');
+
+    function prefillFiscale() {
+        var d = fiscali[selForn.value];
+        if (!d) return;
+        if (d.aliquota !== null && d.aliquota !== undefined) document.getElementById('rit_aliquota').value = d.aliquota;
+        if (d.codice_tributo) document.getElementById('rit_codice').value = d.codice_tributo;
+        if (d.causale_pagamento) document.getElementById('rit_causale').value = d.causale_pagamento;
+    }
+
+    function filtraMovimenti() {
+        var cid = selCond.value, eid = selEse.value, fid = selForn.value;
+        selMov.innerHTML = '<option value="">Nessun collegamento</option>';
+        movimenti.forEach(function (m) {
+            if (cid && String(m.condominio_id) !== cid) return;
+            if (eid && String(m.esercizio_id) !== eid) return;
+            if (fid && String(m.persona_id) !== fid) return;
+            var label = '#' + m.id + ' ' + (m.data_movimento || '') + ' — € ' + m.importo
+                + (m.descrizione ? ' — ' + String(m.descrizione).substring(0, 50) : '');
+            var o = document.createElement('option');
+            o.value = m.id;
+            o.textContent = label;
+            selMov.appendChild(o);
+        });
+    }
+
+    selForn.addEventListener('change', function () { prefillFiscale(); filtraMovimenti(); });
+    selCond.addEventListener('change', filtraMovimenti);
+    selEse.addEventListener('change', filtraMovimenti);
+    filtraMovimenti();
+})();
+</script>
 <?php endif; ?>
 
 <table class="table table-striped table-sm">
@@ -166,6 +226,7 @@ include __DIR__ . '/../includes/header.php';
                 <input type="hidden" name="condominio_id" value="<?php echo $r['condominio_id']; ?>">
                 <input type="hidden" name="esercizio_id" value="<?php echo $r['esercizio_id']; ?>">
                 <input type="hidden" name="fornitore_id" value="<?php echo $r['fornitore_id']; ?>">
+                <input type="hidden" name="movimento_id" value="<?php echo $r['movimento_id']; ?>">
                 <input type="hidden" name="importo_lordo" value="<?php echo $r['importo_lordo']; ?>">
                 <input type="hidden" name="imponibile_ritenuta" value="<?php echo $r['imponibile_ritenuta']; ?>">
                 <input type="hidden" name="aliquota" value="<?php echo $r['aliquota']; ?>">

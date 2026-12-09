@@ -59,7 +59,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'cu') {
             $r['totale_imponibile'],
             $r['totale_ritenuta'],
             $r['totale_netto'],
-            'A',
+            $f['causale_pagamento'] ?? 'A',
         ], ';');
     }
     fclose($out);
@@ -81,7 +81,7 @@ if (isset($_GET['export']) && $_GET['export'] === '770') {
             $f['codice_fiscale'] ?? '',
             $f['ragione_sociale'] ?: $f['cognome'],
             $f['ragione_sociale'] ? '' : $f['nome'],
-            'A',
+            $f['causale_pagamento'] ?? 'A',
             $r['totale_lordo'],
             $r['totale_lordo'] - $r['totale_imponibile'],
             $r['totale_imponibile'],

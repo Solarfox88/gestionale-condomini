@@ -3,6 +3,8 @@ require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Condomini.php';
 require_once __DIR__ . '/../app/UnitaImmobiliari.php';
+require_once __DIR__ . '/../app/Helpers.php';
+require_once __DIR__ . '/../app/Studi.php';
 require_login();
 require_admin();
 require_permission('unita', 'lettura');
@@ -12,7 +14,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
     require_permission('unita', 'scrittura');
     $condominioId = (int)($_POST['condominio_id'] ?? 0);
     if ($condominioId > 0) {
-        if (create_unita($_POST)) {
+        require_condominio_access($condominioId);
+        $studioId = current_studio_id();
+        if (!is_super_admin() && $studioId && !Studi::canCreateUnita($studioId, 1)) {
+            $studio = Studi::find($studioId);
+            $msg = 'Limite piano raggiunto: max ' . (int)$studio['max_unita'] . ' unita.';
+        } elseif (create_unita($_POST)) {
             $msg = 'Unita creata con successo.';
         } else {
             $msg = 'Errore nella creazione dell\'unita.';
@@ -28,6 +35,7 @@ $condomini = get_condomini();
 include __DIR__ . '/../includes/header.php';
 ?>
 <h2>Unita Immobiliari</h2>
+<?php render_studio_switcher(); ?>
 <?php if ($msg): ?>
     <div class="alert alert-info"><?php echo htmlspecialchars($msg); ?></div>
 <?php endif; ?>

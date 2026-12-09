@@ -36,8 +36,12 @@ function get_condominio(int $id): ?array
 function create_condominio(array $data): bool
 {
     global $pdo;
-    $stmt = $pdo->prepare("INSERT INTO condomini (nome, codice_fiscale, indirizzo, comune, provincia, cap, iban, banca, email, pec, note, status, created_at, updated_at) VALUES (:nome, :codice_fiscale, :indirizzo, :comune, :provincia, :cap, :iban, :banca, :email, :pec, :note, :status, NOW(), NOW())");
+    // Tenant: assegna lo studio dell'utente corrente se membro di uno studio
+    // (super_admin senza studio => NULL, condominio "globale").
+    $studioId = $data['studio_id'] ?? current_studio_id();
+    $stmt = $pdo->prepare("INSERT INTO condomini (studio_id, nome, codice_fiscale, indirizzo, comune, provincia, cap, iban, banca, email, pec, note, status, created_at, updated_at) VALUES (:studio_id, :nome, :codice_fiscale, :indirizzo, :comune, :provincia, :cap, :iban, :banca, :email, :pec, :note, :status, NOW(), NOW())");
     return $stmt->execute([
+        'studio_id' => $studioId,
         'nome' => $data['nome'],
         'codice_fiscale' => $data['codice_fiscale'] ?? null,
         'indirizzo' => $data['indirizzo'] ?? null,
@@ -62,9 +66,13 @@ function create_condominio(array $data): bool
 function update_condominio(int $id, array $data): bool
 {
     global $pdo;
-    $stmt = $pdo->prepare("UPDATE condomini SET nome = :nome, codice_fiscale = :codice_fiscale, indirizzo = :indirizzo, comune = :comune, provincia = :provincia, cap = :cap, iban = :iban, banca = :banca, email = :email, pec = :pec, note = :note, status = :status, updated_at = NOW() WHERE id = :id");
+    // Tenant: COALESCE valorizza studio_id se NULL o se passato esplicitamente
+    // in $data; non azzera mai uno studio_id esistente con valore NULL.
+    $studioId = $data['studio_id'] ?? current_studio_id();
+    $stmt = $pdo->prepare("UPDATE condomini SET studio_id = COALESCE(:studio_id, studio_id), nome = :nome, codice_fiscale = :codice_fiscale, indirizzo = :indirizzo, comune = :comune, provincia = :provincia, cap = :cap, iban = :iban, banca = :banca, email = :email, pec = :pec, note = :note, status = :status, updated_at = NOW() WHERE id = :id");
     return $stmt->execute([
         'id' => $id,
+        'studio_id' => $studioId,
         'nome' => $data['nome'],
         'codice_fiscale' => $data['codice_fiscale'] ?? null,
         'indirizzo' => $data['indirizzo'] ?? null,

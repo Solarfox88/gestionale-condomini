@@ -32,14 +32,15 @@ if ($unitaId > 0) {
 if ($condId <= 0) { echo 'Specificare condominio_id o unita_id.'; exit; }
 $cond = get_condominio($condId);
 if (!$cond) { echo 'Condominio non trovato.'; exit; }
+require_condominio_access($condId);
 
 $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
     ui.scala, ui.piano, ui.interno,
-    COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id), 0) AS pagato,
+    COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL), 0) AS pagato,
     DATEDIFF(CURDATE(), r.scadenza) AS giorni_ritardo
     FROM rate r
     JOIN unita_immobiliari ui ON ui.id = r.unita_id
-    WHERE r.condominio_id = :cid AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()
+    WHERE r.condominio_id = :cid AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()
     $filterSql
     ORDER BY r.scadenza ASC";
 $params = array_merge(['cid' => $condId], $filterParams);

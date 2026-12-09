@@ -32,7 +32,18 @@ if (session_status() == PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.cookie_httponly', '1');
     ini_set('session.cookie_samesite', 'Lax');
+    // Cookie di sessione solo su HTTPS quando la connessione e cifrata
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['SERVER_PORT'] ?? '') == 443);
+    ini_set('session.cookie_secure', $isHttps ? '1' : '0');
     session_start();
+}
+
+// --------------- Security headers ---------------
+if (!headers_sent()) {
+    header('X-Frame-Options: SAMEORIGIN');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
 }
 
 // Definizione del percorso per la directory storage

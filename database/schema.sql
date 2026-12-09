@@ -459,7 +459,7 @@ CREATE TABLE IF NOT EXISTS comunicazioni (
     oggetto VARCHAR(255) NOT NULL,
     corpo TEXT NOT NULL,
     tipo ENUM('comunicazione','sollecito','convocazione','verbale') NOT NULL DEFAULT 'comunicazione',
-    destinatari_tipo ENUM('tutti','scala','unita','persona') NOT NULL DEFAULT 'tutti',
+    destinatari_tipo ENUM('tutti','scala','unita','persona','morosi') NOT NULL DEFAULT 'tutti',
     destinatari_filtro VARCHAR(255) NULL,
     stato ENUM('bozza','inviata','archiviata') NOT NULL DEFAULT 'bozza',
     template_id INT NULL,
@@ -468,7 +468,9 @@ CREATE TABLE IF NOT EXISTS comunicazioni (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE,
+    assemblea_id INT NULL,
     FOREIGN KEY (template_id) REFERENCES template_comunicazioni(id) ON DELETE SET NULL,
+    FOREIGN KEY (assemblea_id) REFERENCES assemblee(id) ON DELETE SET NULL,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -509,6 +511,7 @@ CREATE TABLE IF NOT EXISTS fornitori_fiscale (
     iban VARCHAR(34) NULL,
     banca VARCHAR(190) NULL,
     note TEXT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_persona_fiscale (persona_id),
@@ -535,6 +538,7 @@ CREATE TABLE IF NOT EXISTS ritenute (
     data_versamento DATE NULL,
     stato ENUM('da_versare','versata','esclusa') NOT NULL DEFAULT 'da_versare',
     note TEXT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE,
@@ -556,6 +560,7 @@ CREATE TABLE IF NOT EXISTS f24_versamenti (
     stato ENUM('da_versare','versato','parziale') NOT NULL DEFAULT 'da_versare',
     ricevuta_path VARCHAR(255) NULL,
     note TEXT NULL,
+    deleted_at DATETIME NULL DEFAULT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE
@@ -585,6 +590,28 @@ CREATE TABLE IF NOT EXISTS scadenze_fiscali (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (condominio_id) REFERENCES condomini(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Sicurezza: throttling login e recupero password
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(190) NOT NULL,
+    ip_address VARCHAR(64) NOT NULL,
+    attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_login_attempts_email_ip (email, ip_address),
+    INDEX idx_login_attempts_attempted_at (attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(190) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL DEFAULT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_password_resets_token_hash (token_hash),
+    INDEX idx_password_resets_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 1;

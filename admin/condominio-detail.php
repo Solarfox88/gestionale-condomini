@@ -30,7 +30,7 @@ $assemblee = Assemblee::all($id);
 $saldo = Movimenti::saldoCondominio($id);
 
 global $pdo;
-$morositaQ = $pdo->prepare("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id),0)),0) FROM rate r WHERE r.condominio_id=:cid AND r.stato IN ('scaduta','parziale','da_pagare')");
+$morositaQ = $pdo->prepare("SELECT COALESCE(SUM(r.importo - COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id=r.id AND pg.deleted_at IS NULL),0)),0) FROM rate r WHERE r.condominio_id=:cid AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare')");
 $morositaQ->execute(['cid' => $id]);
 $morosita = (float)$morositaQ->fetchColumn();
 

@@ -12,6 +12,7 @@ require_permission('stampe', 'lettura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $preventivo = Preventivi::find($id);
 if (!$preventivo) { echo 'Preventivo non trovato.'; exit; }
+require_condominio_access((int)$preventivo['condominio_id']);
 $voci = Preventivi::voci($id);
 $totali = Preventivi::totali($id);
 $esercizio = Esercizi::find((int)$preventivo['esercizio_id']);
@@ -37,14 +38,14 @@ include __DIR__ . '/../includes/print-header.php';
     <td><?php echo h($v['categoria_nome'] ?? '-'); ?></td>
     <td><?php echo h($v['descrizione']); ?></td>
     <td><?php echo h(ucfirst($v['tipo'])); ?></td>
-    <td class="text-end">&euro; <?php echo format_euro((float)$v['importo']); ?></td>
+    <td class="text-end">&euro; <?php echo format_euro((float)$v['importo_previsto']); ?></td>
 </tr>
 <?php endforeach; ?>
 </tbody>
 <tfoot class="print-totals">
-<tr><td colspan="3"><strong>Totale Entrate</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['entrate']); ?></strong></td></tr>
-<tr><td colspan="3"><strong>Totale Uscite</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['uscite']); ?></strong></td></tr>
-<tr><td colspan="3"><strong>Saldo</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['entrate'] - (float)$totali['uscite']); ?></strong></td></tr>
+<tr><td colspan="3"><strong>Totale Entrate</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['entrate_previste']); ?></strong></td></tr>
+<tr><td colspan="3"><strong>Totale Uscite</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['uscite_previste']); ?></strong></td></tr>
+<tr><td colspan="3"><strong>Saldo</strong></td><td class="text-end"><strong>&euro; <?php echo format_euro((float)$totali['entrate_previste'] - (float)$totali['uscite_previste']); ?></strong></td></tr>
 </tfoot>
 </table>
 

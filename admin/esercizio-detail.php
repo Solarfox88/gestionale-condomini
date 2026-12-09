@@ -51,9 +51,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $results = Esercizi::calcolaConguagli($id);
         $msg = count($results) > 0 ? 'Conguagli calcolati per ' . count($results) . ' unita.' : 'Nessun conguaglio calcolato (verificare millesimi).';
     } elseif ($azione === 'genera_rate_conguaglio') {
-        $scadenza = $_POST['scadenza_conguaglio'] ?? date('Y-m-d', strtotime('+30 days'));
-        $count = Esercizi::generaRateConguaglio($id, $scadenza);
-        $msg = $count > 0 ? $count . ' rate di conguaglio generate.' : 'Nessuna rata generata (nessun conguaglio positivo o gia generato).';
+        if ($isChiuso) {
+            $msg = 'Impossibile: l\'esercizio e chiuso. Riaprirlo per emettere rate di conguaglio.';
+        } else {
+            $scadenza = $_POST['scadenza_conguaglio'] ?? date('Y-m-d', strtotime('+30 days'));
+            $count = Esercizi::generaRateConguaglio($id, $scadenza);
+            $msg = $count > 0 ? $count . ' rate di conguaglio generate.' : 'Nessuna rata generata (nessun conguaglio positivo o gia generato).';
+        }
     } elseif ($azione === 'elimina') {
         if (Esercizi::delete($id)) {
             header('Location: esercizi.php?msg=eliminato');
@@ -122,6 +126,9 @@ include __DIR__ . '/../includes/header.php';
     <h5>&euro; <?php echo format_euro($quadrature['residuo']); ?></h5><small>Residuo</small>
 </div></div></div>
 </div>
+<?php if (!$quadrature['coerente']): ?>
+<div class="alert alert-warning"><strong>Quadratura non coerente:</strong> l'incassato registrato sulle rate supera le entrate di prima nota oppure il totale delle rate emesse. Verificare movimenti e pagamenti.</div>
+<?php endif; ?>
 
 <ul class="nav nav-tabs mb-3" role="tablist">
     <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab-modifica">Modifica</a></li>
@@ -182,7 +189,7 @@ include __DIR__ . '/../includes/header.php';
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="calcola_conguagli">
         <button class="btn btn-primary btn-sm" onclick="return confirm('Ricalcolare i conguagli? I dati precedenti saranno sovrascritti.')">Calcola conguagli</button>
     </form>
-    <?php if (count($conguagli) > 0): ?>
+    <?php if (count($conguagli) > 0 && !$isChiuso): ?>
     <form method="post" class="d-inline ms-2">
         <?php echo csrf_field(); ?><input type="hidden" name="azione" value="genera_rate_conguaglio">
         <label class="form-label d-inline ms-2">Scadenza:</label>
@@ -193,7 +200,7 @@ include __DIR__ . '/../includes/header.php';
 </div>
 <?php if (count($conguagli) > 0): ?>
 <table class="table table-bordered table-sm">
-<thead><tr><th>Unita</th><th class="text-end">Quota spettante</th><th class="text-end">Consuntivo</th><th class="text-end">Conguaglio</th><th>Rata</th></tr></thead>
+<thead><tr><th>Unita</th><th class="text-end">Addebitato (prev.)</th><th class="text-end">Quota consuntivo</th><th class="text-end">Conguaglio</th><th>Rata</th></tr></thead>
 <tbody>
 <?php $totCong = 0; foreach ($conguagli as $cg): $totCong += (float)$cg['importo_conguaglio']; ?>
 <tr>

@@ -11,20 +11,21 @@ require_permission('stampe', 'lettura');
 Rate::aggiornaScadute();
 
 $condId = isset($_GET['condominio_id']) ? (int)$_GET['condominio_id'] : null;
+if ($condId) { require_condominio_access($condId); }
 
 global $pdo;
 $sql = "SELECT r.id, r.descrizione, r.importo, r.scadenza, r.stato,
     c.nome AS condominio_nome, c.id AS condominio_id,
     ui.scala, ui.piano, ui.interno,
     p.nome AS p_nome, p.cognome AS p_cognome, p.ragione_sociale,
-    COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id), 0) AS pagato,
+    COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL), 0) AS pagato,
     DATEDIFF(CURDATE(), r.scadenza) AS giorni_ritardo
     FROM rate r
     JOIN condomini c ON c.id = r.condominio_id
     JOIN unita_immobiliari ui ON ui.id = r.unita_id
     LEFT JOIN unita_persone up ON up.unita_id = ui.id AND up.ruolo = 'proprietario'
     LEFT JOIN persone p ON p.id = up.persona_id
-    WHERE r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()";
+    WHERE r.deleted_at IS NULL AND r.deleted_at IS NULL AND r.stato IN ('scaduta','parziale','da_pagare') AND r.scadenza < CURDATE()";
 $params = [];
 if ($condId) { $sql .= ' AND r.condominio_id = :cid'; $params['cid'] = $condId; }
 $sql .= ' ORDER BY c.nome, ui.scala, ui.piano, ui.interno, r.scadenza';

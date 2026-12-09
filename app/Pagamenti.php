@@ -14,7 +14,7 @@ class Pagamenti
                 JOIN condomini c ON c.id=r.condominio_id
                 JOIN unita_immobiliari ui ON ui.id=r.unita_id
                 LEFT JOIN persone p ON p.id=pg.persona_id';
-        $where = [];
+        $where = ['pg.deleted_at IS NULL', 'r.deleted_at IS NULL'];
         $tf = tenant_condomini_filter();
         if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];

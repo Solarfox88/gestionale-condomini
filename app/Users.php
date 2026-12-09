@@ -20,6 +20,18 @@ function get_users(?string $status = null): array
 }
 
 /**
+ * Restituisce gli utenti in attesa di approvazione (status='pending')
+ * con il numero di associazioni condominiali non ancora approvate.
+ * @return array
+ */
+function get_pending_users(): array
+{
+    global $pdo;
+    $stmt = $pdo->query("SELECT u.*, (SELECT COUNT(*) FROM condomini_users cu WHERE cu.user_id = u.id AND cu.approved_at IS NULL) AS pending_associazioni FROM users u WHERE u.status = 'pending' ORDER BY u.created_at DESC");
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
  * Aggiorna lo status e il ruolo di un utente.
  * @param int $id
  * @param string $role

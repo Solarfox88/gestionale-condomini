@@ -19,6 +19,7 @@ $stmtU = $pdo->prepare("SELECT ui.*, c.nome AS cond_nome, c.id AS cond_id
 $stmtU->execute(['id' => $unitaId]);
 $unita = $stmtU->fetch(PDO::FETCH_ASSOC);
 if (!$unita) { echo 'Unita non trovata.'; exit; }
+require_condominio_access((int)$unita['cond_id']);
 $cond = get_condominio((int)$unita['cond_id']);
 
 // Persona proprietaria
@@ -29,8 +30,8 @@ $stmtP->execute(['uid' => $unitaId]);
 $persone = $stmtP->fetchAll(PDO::FETCH_ASSOC);
 
 // Rate
-$stmtR = $pdo->prepare("SELECT r.*, COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id), 0) AS pagato
-    FROM rate r WHERE r.unita_id = :uid ORDER BY r.scadenza DESC");
+$stmtR = $pdo->prepare("SELECT r.*, COALESCE((SELECT SUM(pg.importo) FROM pagamenti pg WHERE pg.rata_id = r.id AND pg.deleted_at IS NULL), 0) AS pagato
+    FROM rate r WHERE r.unita_id = :uid AND r.deleted_at IS NULL ORDER BY r.scadenza DESC");
 $stmtR->execute(['uid' => $unitaId]);
 $rate = $stmtR->fetchAll(PDO::FETCH_ASSOC);
 
@@ -40,7 +41,7 @@ foreach ($rate as $r) { $totaleDovuto += (float)$r['importo']; $totalePagato += 
 // Pagamenti dettaglio
 $stmtPg = $pdo->prepare("SELECT pg.*, r.descrizione AS rata_desc
     FROM pagamenti pg JOIN rate r ON r.id = pg.rata_id
-    WHERE r.unita_id = :uid ORDER BY pg.data_pagamento DESC");
+    WHERE r.unita_id = :uid AND pg.deleted_at IS NULL ORDER BY pg.data_pagamento DESC");
 $stmtPg->execute(['uid' => $unitaId]);
 $pagamenti = $stmtPg->fetchAll(PDO::FETCH_ASSOC);
 

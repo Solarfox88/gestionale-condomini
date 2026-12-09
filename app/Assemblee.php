@@ -70,7 +70,7 @@ class Assemblee
     public static function getPresenze(int $assembleaId): array
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT ap.*, p.nome, p.cognome, d.nome AS delegante_nome, d.cognome AS delegante_cognome FROM assemblee_presenze ap JOIN persone p ON p.id=ap.persona_id LEFT JOIN persone d ON d.id=ap.delegato_da WHERE ap.assemblea_id=:aid ORDER BY p.cognome, p.nome');
+        $stmt = $pdo->prepare('SELECT ap.*, p.nome, p.cognome, p.ragione_sociale, d.nome AS delegante_nome, d.cognome AS delegante_cognome, u.scala, u.piano, u.interno, u.descrizione AS unita_descrizione FROM assemblee_presenze ap JOIN persone p ON p.id=ap.persona_id LEFT JOIN persone d ON d.id=ap.delegato_da LEFT JOIN unita_immobiliari u ON u.id=ap.unita_id WHERE ap.assemblea_id=:aid ORDER BY p.cognome, p.nome');
         $stmt->execute(['aid' => $assembleaId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

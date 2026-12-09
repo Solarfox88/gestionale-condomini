@@ -6,10 +6,22 @@
     RewriteRule ^storage/ - [F,L]
     RewriteRule ^database/ - [F,L]
     RewriteRule ^docs/ - [F,L]
+    RewriteRule ^tests/ - [F,L]
 </IfModule>
 
 # Disable directory listing
 Options -Indexes
+
+# Prevent direct web access to E2E test scripts (should live in tests/, blocked there too)
+<FilesMatch "^test_e2e_.*\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
 
 # Prevent access to hidden files
 <FilesMatch "^\.">

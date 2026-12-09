@@ -24,6 +24,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
             $msg = $id ? 'Movimento registrato.' : 'Errore.';
             if ($id) audit_log('create', 'movimenti', (int)$id);
         }
+    } elseif ($azione === 'modifica') {
+        $mov = Movimenti::find((int)$_POST['id']);
+        if (!$mov) {
+            $msg = 'Movimento non trovato.';
+        } elseif (Esercizi::isChiuso((int)$mov['esercizio_id'])) {
+            $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
+        } else {
+            $data = array_merge($mov, $_POST);
+            $ok = Movimenti::update((int)$_POST['id'], $data);
+            if ($ok) audit_log('update', 'movimenti', (int)$_POST['id']);
+            $msg = $ok ? 'Movimento aggiornato.' : 'Errore.';
+        }
     } elseif ($azione === 'elimina') {
         $mov = Movimenti::find((int)$_POST['id']);
         if ($mov && Esercizi::isChiuso((int)$mov['esercizio_id'])) {
@@ -108,12 +120,49 @@ foreach ($movimenti as $m): ?>
     <td class="text-end">&euro; <?php echo format_euro((float)$m['importo']); ?></td>
     <td class="text-end">&euro; <?php echo format_euro($saldiMap[$m['id']] ?? 0); ?></td>
     <td>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editModal<?php echo (int)$m['id']; ?>">Modifica</button>
         <form method="post" class="d-inline" onsubmit="return confirm('Eliminare?')">
             <?php echo csrf_field(); ?><input type="hidden" name="azione" value="elimina"><input type="hidden" name="id" value="<?php echo (int)$m['id']; ?>">
             <button class="btn btn-sm btn-outline-danger">&times;</button>
         </form>
     </td>
 </tr>
+<div class="modal fade" id="editModal<?php echo (int)$m['id']; ?>" tabindex="-1">
+<div class="modal-dialog"><div class="modal-content"><form method="post">
+    <?php echo csrf_field(); ?><input type="hidden" name="azione" value="modifica"><input type="hidden" name="id" value="<?php echo (int)$m['id']; ?>">
+    <input type="hidden" name="condominio_id" value="<?php echo (int)$m['condominio_id']; ?>">
+    <input type="hidden" name="esercizio_id" value="<?php echo (int)$m['esercizio_id']; ?>">
+    <div class="modal-header"><h5 class="modal-title">Modifica movimento #<?php echo (int)$m['id']; ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+        <div class="mb-2"><label class="form-label">Tipo*</label>
+        <select name="tipo" class="form-select" required>
+            <option value="uscita" <?php echo $m['tipo']==='uscita'?'selected':''; ?>>Uscita</option>
+            <option value="entrata" <?php echo $m['tipo']==='entrata'?'selected':''; ?>>Entrata</option>
+        </select></div>
+        <div class="mb-2"><label class="form-label">Categoria</label>
+        <select name="categoria_id" class="form-select">
+            <option value="">Nessuna</option>
+            <?php foreach ($categorie as $cat): ?><option value="<?php echo (int)$cat['id']; ?>" <?php echo (int)$m['categoria_id']===(int)$cat['id']?'selected':''; ?>><?php echo h($cat['nome']); ?></option><?php endforeach; ?>
+        </select></div>
+        <div class="mb-2"><label class="form-label">Persona/Fornitore</label>
+        <select name="persona_id" class="form-select">
+            <option value="">Nessuna</option>
+            <?php foreach ($persone as $p): ?><option value="<?php echo (int)$p['id']; ?>" <?php echo (int)$m['persona_id']===(int)$p['id']?'selected':''; ?>><?php echo h($p['cognome'].' '.$p['nome']); ?></option><?php endforeach; ?>
+        </select></div>
+        <div class="mb-2"><label class="form-label">Unita</label>
+        <select name="unita_id" class="form-select">
+            <option value="">Nessuna</option>
+            <?php foreach ($unitaAll as $u): ?><option value="<?php echo (int)$u['id']; ?>" <?php echo (int)$m['unita_id']===(int)$u['id']?'selected':''; ?>><?php echo h($u['condominio_nome'].' - Sc.'.$u['scala'].' P.'.$u['piano'].' Int.'.$u['interno']); ?></option><?php endforeach; ?>
+        </select></div>
+        <div class="mb-2"><label class="form-label">Descrizione*</label><input name="descrizione" class="form-control" value="<?php echo h($m['descrizione']); ?>" required></div>
+        <div class="mb-2"><label class="form-label">Importo (&euro;)*</label><input type="number" step="0.01" name="importo" class="form-control" value="<?php echo (float)$m['importo']; ?>" required></div>
+        <div class="mb-2"><label class="form-label">Data*</label><input type="date" name="data_movimento" class="form-control" value="<?php echo h($m['data_movimento']); ?>" required></div>
+        <div class="mb-2"><label class="form-label">Metodo pagamento</label><input name="metodo_pagamento" class="form-control" value="<?php echo h($m['metodo_pagamento'] ?? ''); ?>"></div>
+        <div class="mb-2"><label class="form-label">Riferimento</label><input name="riferimento" class="form-control" value="<?php echo h($m['riferimento'] ?? ''); ?>"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary">Salva modifiche</button></div>
+</form></div></div>
+</div>
 <?php endforeach; ?>
 </tbody>
 </table>

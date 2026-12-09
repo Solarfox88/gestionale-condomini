@@ -12,7 +12,7 @@ class Rate
                 JOIN condomini c ON c.id=r.condominio_id
                 JOIN esercizi e ON e.id=r.esercizio_id
                 JOIN unita_immobiliari ui ON ui.id=r.unita_id';
-        $where = [];
+        $where = ['r.deleted_at IS NULL'];
         $tf = tenant_condomini_filter();
         if ($tf) { $where[] = '1=1' . $tf; }
         $params = [];
@@ -56,6 +56,8 @@ class Rate
     public static function registraPagamento(int $rataId, array $data): bool
     {
         global $pdo;
+        $rata = self::find($rataId);
+        if (!$rata || !empty($rata['deleted_at'])) return false;
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare('INSERT INTO pagamenti (rata_id,persona_id,data_pagamento,importo,metodo,riferimento,note) VALUES (:rata_id,:persona_id,:data_pagamento,:importo,:metodo,:riferimento,:note)');
@@ -99,7 +101,7 @@ class Rate
     public static function aggiornaScadute(): void
     {
         global $pdo;
-        $pdo->exec("UPDATE rate SET stato='scaduta' WHERE stato='da_pagare' AND scadenza < CURDATE()");
+        $pdo->exec("UPDATE rate SET stato='scaduta' WHERE stato='da_pagare' AND scadenza < CURDATE() AND deleted_at IS NULL");
     }
 
     public static function find(int $id): ?array
@@ -114,7 +116,7 @@ class Rate
     public static function totalePagato(int $rataId): float
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT COALESCE(SUM(importo),0) FROM pagamenti WHERE rata_id=:id');
+        $stmt = $pdo->prepare('SELECT COALESCE(SUM(importo),0) FROM pagamenti WHERE rata_id=:id AND deleted_at IS NULL');
         $stmt->execute(['id' => $rataId]);
         return (float)$stmt->fetchColumn();
     }
@@ -122,7 +124,7 @@ class Rate
     public static function pagamenti(int $rataId): array
     {
         global $pdo;
-        $stmt = $pdo->prepare('SELECT pg.*, p.nome AS persona_nome, p.cognome AS persona_cognome FROM pagamenti pg LEFT JOIN persone p ON p.id=pg.persona_id WHERE pg.rata_id=:id ORDER BY pg.data_pagamento DESC');
+        $stmt = $pdo->prepare('SELECT pg.*, p.nome AS persona_nome, p.cognome AS persona_cognome FROM pagamenti pg LEFT JOIN persone p ON p.id=pg.persona_id WHERE pg.rata_id=:id AND pg.deleted_at IS NULL ORDER BY pg.data_pagamento DESC');
         $stmt->execute(['id' => $rataId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

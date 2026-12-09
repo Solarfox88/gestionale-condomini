@@ -13,7 +13,7 @@ $stmt = $pdo->prepare("SELECT DISTINCT c.id, c.oggetto, c.corpo, c.tipo, c.invia
                         JOIN comunicazioni c ON c.id = cd.comunicazione_id
                         JOIN condomini co ON co.id = c.condominio_id
                         JOIN condomini_users cu ON cu.condominio_id = c.condominio_id
-                        WHERE cu.user_id = :uid AND c.stato = 'inviata'
+                        WHERE cu.user_id = :uid AND cu.approved_at IS NOT NULL AND c.stato = 'inviata'
                         ORDER BY c.inviata_at DESC");
 $stmt->execute(['uid' => $userId]);
 $comunicazioni = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -25,7 +25,7 @@ if (!empty($_GET['read'])) {
                     JOIN comunicazioni c ON c.id = cd.comunicazione_id
                     JOIN condomini_users cu ON cu.condominio_id = c.condominio_id
                     SET cd.letto_at = NOW(), cd.stato = 'letto'
-                    WHERE cd.comunicazione_id = :cid AND cu.user_id = :uid AND cd.letto_at IS NULL")
+                    WHERE cd.comunicazione_id = :cid AND cu.user_id = :uid AND cu.approved_at IS NOT NULL AND cd.letto_at IS NULL")
         ->execute(['cid' => $cid, 'uid' => $userId]);
 }
 

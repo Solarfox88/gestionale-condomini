@@ -14,6 +14,7 @@ class EmailService
             'smtp_from_email' => '',
             'smtp_from_name' => 'Gestionale Condomini',
             'smtp_attivo' => '0',
+            'smtp_verify_peer' => '1',
         ];
         try {
             $stmt = $pdo->query("SELECT chiave, valore FROM impostazioni WHERE chiave LIKE 'smtp_%'");
@@ -29,7 +30,7 @@ class EmailService
     public static function saveConfig(array $data): void
     {
         global $pdo;
-        $keys = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_encryption', 'smtp_from_email', 'smtp_from_name', 'smtp_attivo'];
+        $keys = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_password', 'smtp_encryption', 'smtp_from_email', 'smtp_from_name', 'smtp_attivo', 'smtp_verify_peer'];
         $stmt = $pdo->prepare('INSERT INTO impostazioni (chiave, valore) VALUES (:k, :v) ON DUPLICATE KEY UPDATE valore=:v2, updated_at=NOW()');
         foreach ($keys as $k) {
             if (isset($data[$k])) {
@@ -38,8 +39,18 @@ class EmailService
         }
     }
 
+    /**
+     * Rimuove CR/LF per prevenire header injection negli header email.
+     */
+    private static function sanitizeHeader(string $value): string
+    {
+        return trim(str_replace(["\r", "\n"], '', $value));
+    }
+
     public static function send(string $to, string $subject, string $body): mixed
     {
+        $to = self::sanitizeHeader($to);
+        $subject = self::sanitizeHeader($subject);
         $config = self::getConfig();
         if (empty($config['smtp_attivo']) || $config['smtp_attivo'] === '0') {
             return self::sendViaMailFunction($to, $subject, $body, $config);
@@ -49,8 +60,10 @@ class EmailService
 
     private static function sendViaMailFunction(string $to, string $subject, string $body, array $config): mixed
     {
-        $fromEmail = $config['smtp_from_email'] ?: 'noreply@gestionale.local';
-        $fromName = $config['smtp_from_name'] ?: 'Gestionale Condomini';
+        $to = self::sanitizeHeader($to);
+        $subject = self::sanitizeHeader($subject);
+        $fromEmail = self::sanitizeHeader($config['smtp_from_email'] ?: 'noreply@gestionale.local');
+        $fromName = self::sanitizeHeader($config['smtp_from_name'] ?: 'Gestionale Condomini');
         $headers = "From: $fromName <$fromEmail>\r\n";
         $headers .= "Reply-To: $fromEmail\r\n";
         $headers .= "MIME-Version: 1.0\r\n";
@@ -68,14 +81,15 @@ class EmailService
         $user = $config['smtp_user'];
         $pass = $config['smtp_password'];
         $encryption = $config['smtp_encryption'];
-        $fromEmail = $config['smtp_from_email'] ?: $user;
-        $fromName = $config['smtp_from_name'] ?: 'Gestionale Condomini';
+        $fromEmail = self::sanitizeHeader($config['smtp_from_email'] ?: $user);
+        $fromName = self::sanitizeHeader($config['smtp_from_name'] ?: 'Gestionale Condomini');
+        $to = self::sanitizeHeader($to);
+        $subject = self::sanitizeHeader($subject);
 
         if (empty($host)) return 'Host SMTP non configurato';
 
-        $prefix = ($encryption === 'ssl') ? 'ssl://' : (($encryption === 'tls') ? 'tls://' : '');
         $errno = 0; $errstr = '';
-        $context = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]]);
+        $context = stream_context_create(['ssl' => self::sslContextOptions($config)]);
 
         $actualPrefix = ($encryption === 'ssl') ? 'ssl://' : '';
         $sock = @stream_socket_client($actualPrefix . $host . ':' . $port, $errno, $errstr, 30, STREAM_CLIENT_CONNECT, $context);
@@ -136,6 +150,20 @@ class EmailService
         return "SMTP errore: $resp";
     }
 
+    /**
+     * Opzioni SSL del contesto stream: verifica del certificato attiva di default,
+     * disattivabile tramite l'impostazione smtp_verify_peer.
+     */
+    private static function sslContextOptions(array $config): array
+    {
+        $verify = !isset($config['smtp_verify_peer']) || $config['smtp_verify_peer'] === '1';
+        return [
+            'verify_peer' => $verify,
+            'verify_peer_name' => $verify,
+            'allow_self_signed' => !$verify,
+        ];
+    }
+
     private static function smtpWrite($sock, string $data): void
     {
         fwrite($sock, $data . "\r\n");
@@ -176,7 +204,7 @@ class EmailService
         $encryption = $config['smtp_encryption'];
 
         $actualPrefix = ($encryption === 'ssl') ? 'ssl://' : '';
-        $context = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true]]);
+        $context = stream_context_create(['ssl' => self::sslContextOptions($config)]);
         $errno = 0; $errstr = '';
         $sock = @stream_socket_client($actualPrefix . $host . ':' . $port, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context);
         if (!$sock) return "Connessione fallita: $errstr ($errno)";

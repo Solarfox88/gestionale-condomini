@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Helpers.php';
+require_once __DIR__ . '/../app/Esercizi.php';
 require_once __DIR__ . '/../app/Riparti.php';
 require_login();
 require_admin();
@@ -31,11 +32,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_verify()) {
         $riparto = Riparti::find($id);
         audit_log('approva', 'riparti', $id);
     } elseif ($azione === 'genera_rate') {
-        $dataScadenza = $_POST['data_scadenza'] ?? date('Y-m-01', strtotime('+1 month'));
-        $ok = Riparti::generaRate($id, $dataScadenza);
-        $msg = $ok ? 'Rate generate! Vedi la pagina Rate.' : 'Errore.';
-        $riparto = Riparti::find($id);
-        if ($ok) audit_log('genera_rate', 'riparti', $id);
+        if (Esercizi::isChiuso((int)$riparto['esercizio_id'])) {
+            $msg = 'Impossibile: l\'esercizio collegato e chiuso.';
+        } else {
+            $dataScadenza = $_POST['data_scadenza'] ?? date('Y-m-01', strtotime('+1 month'));
+            $ok = Riparti::generaRate($id, $dataScadenza);
+            $msg = $ok ? 'Rate generate! Vedi la pagina Rate.' : 'Errore.';
+            $riparto = Riparti::find($id);
+            if ($ok) audit_log('genera_rate', 'riparti', $id);
+        }
     } elseif ($azione === 'escludi') {
         $unitaId = (int)$_POST['unita_id'];
         Riparti::toggleEsclusione($id, $unitaId);

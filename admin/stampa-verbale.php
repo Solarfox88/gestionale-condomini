@@ -11,6 +11,7 @@ require_permission('stampe', 'lettura');
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $assemblea = Assemblee::find($id);
 if (!$assemblea) { echo 'Assemblea non trovata.'; exit; }
+require_condominio_access((int)$assemblea['condominio_id']);
 $cond = get_condominio((int)$assemblea['condominio_id']);
 $presenze = Assemblee::getPresenze($id);
 $totMillPresenti = Assemblee::totaleMillesimiPresenti($id);
@@ -28,7 +29,7 @@ include __DIR__ . '/../includes/print-header.php';
 ?>
 
 <table class="table" style="margin:15px 0;">
-<tr><th style="width:180px;">Data assemblea</th><td><?php echo date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])); ?></td></tr>
+<tr><th style="width:180px;">Data assemblea</th><td><?php echo !empty($assemblea['data_prima_convocazione']) ? date('d/m/Y H:i', strtotime($assemblea['data_prima_convocazione'])) : date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])); ?></td></tr>
 <?php if (!empty($assemblea['data_seconda_convocazione'])): ?>
 <tr><th>Seconda convocazione</th><td><?php echo date('d/m/Y H:i', strtotime($assemblea['data_seconda_convocazione'])); ?></td></tr>
 <?php endif; ?>
@@ -43,11 +44,11 @@ include __DIR__ . '/../includes/print-header.php';
 <tbody>
 <?php foreach ($presenze as $pr): ?>
 <tr>
-    <td><?php echo h(($pr['cognome'] ?? '') . ' ' . ($pr['nome'] ?? '')); ?></td>
-    <td><?php echo h(($pr['scala'] ?? '') . '/' . ($pr['piano'] ?? '') . '/' . ($pr['interno'] ?? '')); ?></td>
+    <td><?php echo h(($pr['ragione_sociale'] ?? '') ?: (($pr['cognome'] ?? '') . ' ' . ($pr['nome'] ?? ''))); ?></td>
+    <td><?php echo h('Sc.' . ($pr['scala'] ?? '-') . ' P.' . ($pr['piano'] ?? '-') . ' Int.' . ($pr['interno'] ?? '-')); ?></td>
     <td><?php echo $pr['presente'] ? 'Si' : 'No'; ?></td>
-    <td><?php echo h($pr['delegato_cognome'] ?? '-'); ?></td>
-    <td class="text-end"><?php echo number_format((float)$pr['millesimi'], 2, ',', '.'); ?></td>
+    <td><?php echo !empty($pr['delegante_cognome']) ? h($pr['delegante_cognome'] . ' ' . ($pr['delegante_nome'] ?? '')) : '-'; ?></td>
+    <td class="text-end"><?php echo number_format((float)$pr['millesimi_presenti'], 2, ',', '.'); ?></td>
 </tr>
 <?php endforeach; ?>
 </tbody>
@@ -71,9 +72,9 @@ if (!empty($punti)): ?>
 <p><em><?php echo h($odg ?: 'Nessun punto specificato'); ?></em></p>
 <?php endif; ?>
 
-<?php if (!empty($assemblea['note'])): ?>
-<div class="section-title">Note</div>
-<p><?php echo nl2br(h($assemblea['note'])); ?></p>
+<?php if (!empty($assemblea['verbale'])): ?>
+<div class="section-title">Verbale</div>
+<p><?php echo nl2br(h($assemblea['verbale'])); ?></p>
 <?php endif; ?>
 
 <div style="margin-top:60px; display:flex; justify-content:space-between;">

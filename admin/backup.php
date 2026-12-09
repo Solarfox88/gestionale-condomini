@@ -88,7 +88,7 @@ if (isset($_GET['azione']) && $_GET['azione'] === 'backup_storage') {
 // Log backup
 $backupLogs = [];
 try {
-    $stmtLog = $pdo->prepare("SELECT * FROM audit_log WHERE action='backup' ORDER BY created_at DESC LIMIT 20");
+    $stmtLog = $pdo->prepare("SELECT * FROM audit_logs WHERE action='backup' ORDER BY created_at DESC LIMIT 20");
     $stmtLog->execute();
     $backupLogs = $stmtLog->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {}

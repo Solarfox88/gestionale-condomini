@@ -21,6 +21,7 @@ $quadrature = null;
 
 if ($esercizioId > 0) {
     $esercizio = Esercizi::find($esercizioId);
+    if ($esercizio) require_condominio_access((int)$esercizio['condominio_id']);
     $preventivo = Preventivi::findByEsercizio($esercizioId);
     $confronto = Preventivi::confronto($esercizioId);
     $quadrature = Esercizi::quadrature($esercizioId);
@@ -102,6 +103,9 @@ include __DIR__ . '/../includes/header.php';
         <h6>&euro; <?php echo format_euro($quadrature['residuo']); ?></h6><small>Residuo</small>
     </div></div></div>
 </div>
+<?php if (!$quadrature['coerente']): ?>
+<div class="alert alert-warning"><strong>Quadratura non coerente:</strong> l'incassato registrato sulle rate supera le entrate di prima nota oppure il totale delle rate emesse. Verificare movimenti e pagamenti.</div>
+<?php endif; ?>
 <?php endif; ?>
 
 <h4>Confronto Preventivo vs Consuntivo</h4>
