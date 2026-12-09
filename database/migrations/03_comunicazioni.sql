@@ -8,9 +8,19 @@
 ALTER TABLE comunicazioni
     ADD COLUMN IF NOT EXISTS assemblea_id INT NULL AFTER template_id;
 
-ALTER TABLE comunicazioni
-    ADD CONSTRAINT IF NOT EXISTS fk_comunicazioni_assemblea
-    FOREIGN KEY (assemblea_id) REFERENCES assemblee(id) ON DELETE SET NULL;
+-- MariaDB non supporta IF NOT EXISTS per ADD CONSTRAINT FOREIGN KEY:
+-- il vincolo viene creato solo se assente (check su information_schema).
+SET @fk_exists := (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'comunicazioni'
+      AND CONSTRAINT_NAME = 'fk_comunicazioni_assemblea');
+SET @fk_stmt := IF(@fk_exists = 0,
+    'ALTER TABLE comunicazioni ADD CONSTRAINT fk_comunicazioni_assemblea
+     FOREIGN KEY (assemblea_id) REFERENCES assemblee(id) ON DELETE SET NULL',
+    'DO 0');
+PREPARE stmt FROM @fk_stmt;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 ALTER TABLE comunicazioni
     MODIFY destinatari_tipo ENUM('tutti','scala','unita','persona','morosi') NOT NULL DEFAULT 'tutti';
